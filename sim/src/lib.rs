@@ -33,6 +33,10 @@ pub enum Command {
     /// Place a structure (cost charged up front, completes after its build time).
     Build { team: u8, kind: u8, x: i32, y: i32 },
     Sell { id: u32 },
+    /// Toggle repair on a structure (costs half of the build cost over a full repair).
+    Repair { id: u32 },
+    /// 0 = aggressive (chase what it sees), 1 = hold (only shoot what is in weapon range, never chase).
+    Stance { id: u32, stance: u8 },
     Stop { id: u32 },
     /// Launch a charged missile silo `id` at tile (x, y).
     Launch { id: u32, x: i32, y: i32 },
@@ -57,6 +61,8 @@ pub struct Entity {
     pub hstate: u8, // harvester: 0 decide, 1 to ore, 2 harvesting, 3 to refinery
     pub build: u32, // structures: construction ticks remaining (0 = complete)
     pub freed: bool, // structure footprint already released
+    pub repair: bool,
+    pub stance: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +112,8 @@ impl Entity {
             hstate: 0,
             build: 0,
             freed: false,
+            repair: false,
+            stance: 0,
         }
     }
 }
@@ -241,6 +249,7 @@ impl World {
                 e.pos = e.pos.add(d.normalized().scale(e.speed));
             }
         }
+        self.run_repairs();
         self.separate();
         self.update_projectiles();
         self.run_strikes();
@@ -346,7 +355,8 @@ impl World {
         let mut target = me.target.filter(|&t| self.entities[t as usize].alive);
         if target.is_none() && (self.tick + i as u32) % 4 == 0 {
             // Acquire the nearest visible enemy (lowest index on ties).
-            let vis2 = (def.vision.0 as i64) * (def.vision.0 as i64);
+            let reach = if me.stance == 1 { def.range } else { def.vision };
+            let vis2 = (reach.0 as i64) * (reach.0 as i64);
             let mut best: Option<(i64, u32)> = None;
             for (j, o) in self.entities.iter().enumerate() {
                 if !o.alive || o.team == me.team {
@@ -371,6 +381,10 @@ impl World {
                 self.entities[i].fired_at = t as i32;
             }
             return true;
+        }
+        if me.stance == 1 {
+            self.entities[i].target = None; // hold: never chase
+            return false;
         }
         // Chase: straight steer with axis sliding around blocked cells.
         let step = d.normalized().scale(me.speed);
@@ -438,6 +452,18 @@ impl World {
             }
             Command::Build { team, kind, x, y } => self.build_structure(team, kind, x, y),
             Command::Sell { id } => self.sell(id),
+            Command::Stance { id, stance } => {
+                if let Some(e) = self.entities.get_mut(id as usize) {
+                    e.stance = stance.min(1);
+                }
+            }
+            Command::Repair { id } => {
+                if let Some(e) = self.entities.get_mut(id as usize) {
+                    if e.alive && UNITS[e.kind as usize].structure && e.build == 0 {
+                        e.repair = !e.repair;
+                    }
+                }
+            }
             Command::Stop { id } => {
                 if let Some(e) = self.entities.get_mut(id as usize) {
                     e.goal = None;
@@ -482,6 +508,12 @@ impl World {
             feed(((e.team as u64) << 24) | ((e.kind as u64) << 16) | ((e.alive as u64) << 8) | e.cd as u64);
             feed(((e.cargo as u64) << 8) | e.hstate as u64);
             feed(e.build as u64);
+            if e.repair {
+                feed(0xBEEF);
+            }
+            if e.stance != 0 {
+                feed(0x57A9CE);
+            }
         }
         if !self.sw.is_empty() {
             feed(self.sw.hash()); // only fed once a silo, interceptor or strike exists: older replays keep their hashes
@@ -565,6 +597,18 @@ pub extern "C" fn sim_queue(team: u32) -> i32 {
 pub extern "C" fn sim_command_build(at_tick: u32, team: u32, kind: u32, x: i32, y: i32) {
     if let Some(w) = WORLD.lock().unwrap().as_mut() {
         w.push_command(at_tick, Command::Build { team: team as u8, kind: kind as u8, x, y });
+    }
+}
+#[no_mangle]
+pub extern "C" fn sim_command_stance(at_tick: u32, id: u32, stance: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Stance { id, stance: stance as u8 });
+    }
+}
+#[no_mangle]
+pub extern "C" fn sim_command_repair(at_tick: u32, id: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Repair { id });
     }
 }
 #[no_mangle]
@@ -831,6 +875,24 @@ mod tests {
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(TANK as usize, ROCKETEER as usize));
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(RIFLEMAN as usize, TANK as usize));
     }
+    #[test]
+    fn hold_stance_does_not_chase() {
+        let run = |stance: u8| {
+            let mut w = World::new(5, 0);
+            w.entities.push(Entity::spawn(100, 100, 0, data::RIFLEMAN));
+            w.entities.push(Entity::spawn(109, 100, 1, data::TANK)); // inside vision (10), outside range (5)
+            w.entities[0].stance = stance;
+            w.entities[1].stance = 1; // the tank stays put too
+            w.entities[1].hp = 100_000;
+            for _ in 0..90 {
+                w.step();
+            }
+            w.entities[0].pos.x.to_int()
+        };
+        assert!(run(0) > 100 + 2, "aggressive rifleman should advance");
+        assert_eq!(run(1), 100, "holding rifleman should stay");
+    }
+
     #[test]
     fn separation_spreads_stacked_units() {
         let mut w = World::new(5, 0);

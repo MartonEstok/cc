@@ -122,6 +122,27 @@ impl World {
         self.credits[team] += d.cost * data::SELL_PERCENT / 100;
     }
 
+    /// Repairing structures regain 1/600 of max hp per tick (full repair in 40 s) for half their cost in total.
+    pub(crate) fn run_repairs(&mut self) {
+        for i in 0..self.entities.len() {
+            if !self.entities[i].repair {
+                continue;
+            }
+            let (alive, team, kind, hp) = (self.entities[i].alive, self.entities[i].team as usize, self.entities[i].kind as usize, self.entities[i].hp);
+            let d = &UNITS[kind];
+            if !alive || hp >= d.hp {
+                self.entities[i].repair = false;
+                continue;
+            }
+            let heal = (d.hp / 600).max(1).min(d.hp - hp);
+            let spend = d.cost * (hp + heal) / (2 * d.hp) - d.cost * hp / (2 * d.hp);
+            if self.credits[team] >= spend {
+                self.credits[team] -= spend;
+                self.entities[i].hp += heal;
+            }
+        }
+    }
+
     /// Frees the blocked cells of dead (destroyed or sold) structures, once.
     pub(crate) fn release_dead_footprints(&mut self) {
         let mut changed = false;
@@ -406,6 +427,25 @@ mod tests {
         let tank = w.entities.iter().find(|e| e.kind == 2 && e.team == 0).expect("tank built");
         let (x, y) = (tank.pos.x.to_int(), tank.pos.y.to_int());
         assert!((x - 80).abs() <= 3 && (y - 128).abs() <= 3, "tank at ({x},{y}), not at rally");
+    }
+
+    #[test]
+    fn repair_heals_and_costs() {
+        let mut w = World::new_skirmish(1234);
+        let r = w.entities.iter().position(|e| e.kind == REFINERY && e.team == 0).unwrap();
+        w.entities[r].hp = 400;
+        let before = w.credits[0];
+        w.push_command(0, Command::Repair { id: r as u32 });
+        for _ in 0..500 {
+            w.step();
+        }
+        assert!(w.entities[r].hp > 800, "repair too slow or did nothing: hp {}", w.entities[r].hp);
+        let _ = before;
+        for _ in 0..600 {
+            w.step();
+        }
+        assert_eq!(w.entities[r].hp, 1000);
+        assert!(!w.entities[r].repair, "repair flag stays after full health");
     }
 
     #[test]

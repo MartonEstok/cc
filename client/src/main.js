@@ -111,8 +111,8 @@ sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the tea
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
@@ -131,9 +131,12 @@ addBtn('barracks', 500, () => startPlace(7));
 addBtn('power', 600, () => startPlace(6));
 addBtn('turret', 400, () => startPlace(8));
 addBtn('techlab', 900, () => startPlace(14));
-addBtn('sell', 0, () => { sellMode = !sellMode; placing = null; });
+addBtn('sell', 0, () => { sellMode = !sellMode; repairMode = false; placing = null; });
+addBtn('repair', 0, () => { repairMode = !repairMode; sellMode = false; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
 addBtn('clear', 0, () => selected.clear());
+addBtn('hold', 0, () => { for (const i of selected) sim.sim_command_stance(cmdTick(), i, 1); });
+addBtn('aggr', 0, () => { for (const i of selected) sim.sim_command_stance(cmdTick(), i, 0); });
 addBtn('rally', 0, () => { rallyMode = !rallyMode; sellMode = false; placing = null; });
 addBtn('box', 0, () => { boxMode = !boxMode; boxBtnState(); });
 const sndBtn = document.createElement('button'); sndBtn.addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); sndBtn.style.opacity = audio.isMuted() ? 0.5 : 1; }); btns.appendChild(sndBtn);
@@ -144,7 +147,7 @@ const infoBtn = document.createElement('button'); infoBtn.addEventListener('clic
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
 const FOOT = { 6: 3, 7: 3, 8: 1, 14: 3 };
-let placing = null, ghost = null, sellMode = false, rallyMode = false;
+let placing = null, ghost = null, sellMode = false, rallyMode = false, repairMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);
 const confirmBar = document.createElement('div'); confirmBar.style.cssText = 'display:none;gap:6px'; confirmBar.style.flexWrap = 'wrap';
@@ -174,7 +177,19 @@ function selectInBox(r) { // select own non-structure units whose screen positio
     if (pv.z < 1 && sx >= r.x0 && sx <= r.x1 && sy >= r.y0 && sy <= r.y1) selected.add(i);
   }
 }
+// Order pings: a ring that shrinks and disappears
+const PING_MAX = 16, pings = [];
+const pingMesh = new THREE.InstancedMesh(new THREE.RingGeometry(0.6, 0.8, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe8e2c8, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false }), PING_MAX);
+pingMesh.frustumCulled = false; pingMesh.renderOrder = 6; pingMesh.count = 0; scene.add(pingMesh);
+function addPing(tx, ty) { pings.push({ x: tx, y: ty, t: 0 }); if (pings.length > PING_MAX) pings.shift(); }
+function updatePings(dt) {
+  const pd2 = new THREE.Object3D(); let n = 0;
+  for (let i = pings.length - 1; i >= 0; i--) { pings[i].t += dt / 1000; if (pings[i].t > 0.7) pings.splice(i, 1); }
+  for (const p of pings) { const k = 2.2 - 1.6 * (p.t / 0.7); pd2.position.set(p.x - OFF, Math.max(height(p.x, p.y), 0) + 0.15, p.y - OFF); pd2.scale.set(k, 1, k); pd2.updateMatrix(); pingMesh.setMatrixAt(n++, pd2.matrix); }
+  pingMesh.count = n; pingMesh.instanceMatrix.needsUpdate = true;
+}
 function orderSelected(tx, ty) {
+  addPing(tx, ty);
   let k = 0;
   for (const i of selected) {
     if (!meta[i * ST + 3]) { selected.delete(i); continue; }
@@ -188,6 +203,12 @@ function tapAt(clientX, clientY) {
   const tx = hit.point.x + OFF, ty = hit.point.z + OFF;
   if (placing !== null) { setGhost(tx, ty); return; }
   if (rallyMode) { sim.sim_command_rally(cmdTick(), 0, Math.round(tx), Math.round(ty)); rallyMode = false; return; }
+  if (repairMode) { // toggle repair on the nearest own structure
+    let bi = -1, bd2 = 2.5;
+    for (let i = 0; i < N; i++) { if (meta[i * ST] !== 0 || !meta[i * ST + 3] || !IS_STRUCT(meta[i * ST + 1])) continue; const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd2) { bd2 = d; bi = i; } }
+    if (bi >= 0) sim.sim_command_repair(cmdTick(), bi);
+    return;
+  }
   if (sellMode) { // sell the nearest own structure within 2.5 tiles
     let bi = -1, bd2 = 2.5;
     for (let i = 0; i < N; i++) { if (meta[i * ST] !== 0 || !meta[i * ST + 3] || !IS_STRUCT(meta[i * ST + 1])) continue; const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd2) { bd2 = d; bi = i; } }
@@ -223,6 +244,21 @@ flag.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), new THRE
 const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.05), new THREE.MeshStandardMaterial({ color: TEAM_FLAG })); cloth.position.set(0.45, 1.9, 0); flag.add(cloth);
 flag.visible = false; scene.add(flag);
 function updateFlag() { const r = sim.sim_rally(0); if (r < 0) { flag.visible = false; return; } const x = Math.floor(r / 1000), y = r % 1000; flag.visible = true; flag.position.set(x - OFF, Math.max(height(x, y), 0) + 1.2, y - OFF); }
+// Health bars (billboards facing the camera heading) for damaged or selected entities
+const HB_CAP = 400;
+const hbBack = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.3), new THREE.MeshBasicMaterial({ color: 0x1b1f23, depthTest: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide }), HB_CAP);
+const hbFill = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.2), new THREE.MeshBasicMaterial({ depthTest: false, side: THREE.DoubleSide }), HB_CAP);
+for (const m of [hbBack, hbFill]) { m.frustumCulled = false; m.renderOrder = 7; m.count = 0; scene.add(m); }
+const HB_OK = new THREE.Color(0x6fbf5a), HB_MID = new THREE.Color(0xe0a030), HB_LOW = new THREE.Color(0xd04a35);
+const hbObj = new THREE.Object3D(), hbCol = new THREE.Color();
+let hbN = 0;
+function pushBar(x, y, z, w, pct) {
+  if (hbN >= HB_CAP) return;
+  hbObj.position.set(x, y, z); hbObj.rotation.set(0, yaw, 0); hbObj.scale.set(w, 1, 1); hbObj.updateMatrix(); hbBack.setMatrixAt(hbN, hbObj.matrix);
+  const f = Math.max(pct, 1) / 100; hbObj.scale.set(w * f, 1, 1); hbObj.translateX(-w * (1 - f) / 2); hbObj.position.y += 0.001; hbObj.updateMatrix(); hbFill.setMatrixAt(hbN, hbObj.matrix);
+  hbFill.setColorAt(hbN, pct > 60 ? HB_OK : pct > 30 ? HB_MID : HB_LOW); hbN++;
+}
+const BAR_H = [1.7, 1.9, 2.0, 3.6, 4.0, 2.2, 3.4, 3.6, 2.4, 4, 4, 1.5, 2.4, 2.4, 3.8];
 // Sound effects from sim events (positional volume falls off with distance from the camera focus)
 const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
 function sfxEvents() {
@@ -340,7 +376,7 @@ renderer.setAnimationLoop(() => {
   const fogNow = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   const factories = [0, 0];
   const cnt = [new Int32Array(KIND_COUNT), new Int32Array(KIND_COUNT)];
-  let rings = 0;
+  let rings = 0; hbN = 0;
   for (let i = 0; i < N; i++) {
     const team = meta[i * ST], kind = meta[i * ST + 1], ok = meta[i * ST + 3];
     if (!ok) continue;
@@ -357,6 +393,7 @@ renderer.setAnimationLoop(() => {
     dummy.updateMatrix();
     const m = bucket[team][kind], c = cnt[team][kind]++;
     if (c < KCAP[kind]) m.setMatrixAt(c, dummy.matrix);
+    if ((selected.has(i) || meta[i * ST + 2] < 100) && meta[i * ST + 6] === 100) pushBar(x - OFF, gy + (BAR_H[kind] ?? 3), z - OFF, IS_STRUCT(kind) ? 2.6 : 1.3, meta[i * ST + 2]);
     if (selected.has(i) && rings < 300) {
       const r = IS_STRUCT(kind) ? 2.2 : kind === 2 || kind === 5 ? 1.5 : 0.8;
       dummy.scale.set(r, 1, r); dummy.position.y = gy + 0.08; dummy.rotation.y = 0; dummy.updateMatrix(); ring.setMatrixAt(rings++, dummy.matrix);
@@ -364,11 +401,13 @@ renderer.setAnimationLoop(() => {
   }
   for (let t = 0; t < 2; t++) for (let k = 0; k < KIND_COUNT; k++) { const m = bucket[t][k]; m.count = Math.min(cnt[t][k], KCAP[k]); m.instanceMatrix.needsUpdate = true; }
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
+  hbBack.count = hbFill.count = hbN; hbBack.instanceMatrix.needsUpdate = true; hbFill.instanceMatrix.needsUpdate = true; if (hbFill.instanceColor) hbFill.instanceColor.needsUpdate = true;
+  updatePings(dt);
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !REQ[d.key].every((k) => sim.sim_has_structure(0, k)); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
-  stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${rallyMode ? tr('hintRally') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;
+  stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${rallyMode ? tr('hintRally') : ''}${repairMode ? tr('hintRepair') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;
   drawProjectiles();
   updateFlag();
   if (now - oreT > 500) { refreshOre(); oreT = now; }

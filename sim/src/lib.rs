@@ -231,6 +231,20 @@ impl World {
                 continue;
             }
             let Some(goal) = self.entities[i].goal else { continue };
+            if UNITS[self.entities[i].kind as usize].air {
+                // Flyers steer straight at the goal cell centre; no terrain, no flow field.
+                let e = &mut self.entities[i];
+                let tgt = Vec2::new(Fx::from_int(goal as i32 % W) + half, Fx::from_int(goal as i32 / W) + half);
+                let d = tgt.sub(e.pos);
+                if d.len() <= e.speed {
+                    e.pos = tgt;
+                    e.goal = None;
+                    e.attack_move = false;
+                } else {
+                    e.pos = e.pos.add(d.normalized().scale(e.speed));
+                }
+                continue;
+            }
             self.ensure_field(goal);
             let e = &mut self.entities[i];
             let ff = &self.fields[&goal];
@@ -299,7 +313,7 @@ impl World {
         let mut head = vec![u32::MAX; (BW * BW) as usize];
         let mut next = vec![u32::MAX; self.entities.len()];
         for (i, e) in self.entities.iter().enumerate().rev() {
-            if !e.alive || UNITS[e.kind as usize].structure {
+            if !e.alive || UNITS[e.kind as usize].structure || UNITS[e.kind as usize].air {
                 continue;
             }
             let b = ((e.pos.y.to_int() / CELL).clamp(0, BW - 1) * BW + (e.pos.x.to_int() / CELL).clamp(0, BW - 1)) as usize;
@@ -307,7 +321,7 @@ impl World {
             head[b] = i as u32;
         }
         for i in 0..self.entities.len() {
-            if !self.entities[i].alive || UNITS[self.entities[i].kind as usize].structure {
+            if !self.entities[i].alive || UNITS[self.entities[i].kind as usize].structure || UNITS[self.entities[i].kind as usize].air {
                 continue;
             }
             let pi = self.entities[i].pos;
@@ -354,14 +368,14 @@ impl World {
             return false;
         }
         // Drop dead targets.
-        let mut target = me.target.filter(|&t| self.entities[t as usize].alive);
+        let mut target = me.target.filter(|&t| self.entities[t as usize].alive && data::can_hit(def, &UNITS[self.entities[t as usize].kind as usize]));
         if target.is_none() && (self.tick + i as u32) % 4 == 0 {
             // Acquire the nearest visible enemy (lowest index on ties).
             let reach = if me.stance == 1 { def.range } else { def.vision };
             let vis2 = (reach.0 as i64) * (reach.0 as i64);
             let mut best: Option<(i64, u32)> = None;
             for (j, o) in self.entities.iter().enumerate() {
-                if !o.alive || o.team == me.team {
+                if !o.alive || o.team == me.team || !data::can_hit(def, &UNITS[o.kind as usize]) {
                     continue;
                 }
                 let d2 = o.pos.sub(me.pos).len2_raw();
@@ -393,7 +407,7 @@ impl World {
         let tries = [step, Vec2::new(step.x, Fx::ZERO), Vec2::new(Fx::ZERO, step.y)];
         for s in tries {
             let np = me.pos.add(s);
-            if !self.grid.blocked[self.grid.idx(np.x.to_int().clamp(0, W - 1), np.y.to_int().clamp(0, H - 1))] {
+            if def.air || !self.grid.blocked[self.grid.idx(np.x.to_int().clamp(0, W - 1), np.y.to_int().clamp(0, H - 1))] {
                 self.entities[i].pos = np;
                 break;
             }
@@ -406,9 +420,12 @@ impl World {
         if (id as usize) >= self.entities.len() {
             return;
         }
-        let Some((gx, gy)) = self.nearest_open(x, y) else { return };
+        let air = UNITS[self.entities[id as usize].kind as usize].air;
+        let Some((gx, gy)) = (if air { Some((x.clamp(0, W - 1), y.clamp(0, H - 1))) } else { self.nearest_open(x, y) }) else { return };
         let key = (gy * W + gx) as u32;
-        self.ensure_field(key);
+        if !air {
+            self.ensure_field(key);
+        }
         let e = &mut self.entities[id as usize];
         e.goal = Some(key);
         e.attack_move = am;
@@ -436,7 +453,7 @@ impl World {
     fn apply(&mut self, c: Command) {
         match c {
             Command::Attack { id, target } => {
-                if (id as usize) < self.entities.len() && (target as usize) < self.entities.len() {
+                if (id as usize) < self.entities.len() && (target as usize) < self.entities.len() && data::can_hit(&UNITS[self.entities[id as usize].kind as usize], &UNITS[self.entities[target as usize].kind as usize]) {
                     let e = &mut self.entities[id as usize];
                     e.goal = None;
                     e.attack_move = false;
@@ -1034,5 +1051,63 @@ pub mod replay {
             }
             assert_eq!(r.hashes(300, 15), live);
         }
+    }
+
+    fn spawn_at(w: &mut World, x: i32, y: i32, team: u8, kind: u8) -> u32 {
+        w.entities.push(Entity::spawn(x, y, team, kind));
+        (w.entities.len() - 1) as u32
+    }
+    #[test]
+    fn air_units_fly_straight_over_any_terrain() {
+        let mut w = World::new_skirmish(9);
+        let g = spawn_at(&mut w, 40, 40, 0, data::GUNSHIP);
+        w.push_command(w.tick + 1, Command::Move { id: g, x: 215, y: 200 });
+        for _ in 0..1500 {
+            w.step();
+        }
+        let p = w.entities[g as usize].pos;
+        assert_eq!((p.x.to_int(), p.y.to_int()), (215, 200));
+    }
+    #[test]
+    fn only_anti_air_can_hit_air() {
+        let run = |attacker: u8| {
+            let mut w = World::new(3, 0);
+            spawn_at(&mut w, 100, 100, 0, attacker);
+            let g = spawn_at(&mut w, 104, 100, 1, data::GUNSHIP);
+            for _ in 0..600 {
+                w.step();
+            }
+            // the gunship may fight back, so look only at its remaining hp relative to full
+            (w.entities[g as usize].alive, w.entities[g as usize].hp)
+        };
+        let (tank_alive, tank_hp) = run(data::TANK);
+        assert!(tank_alive && tank_hp == UNITS[data::GUNSHIP as usize].hp, "tank must not hurt a gunship");
+        let (flak_alive, _) = run(data::FLAK);
+        assert!(!flak_alive, "flak tank should shoot down a gunship");
+        let (rifle_alive, rifle_hp) = run(data::RIFLEMAN);
+        assert!(!rifle_alive || rifle_hp < UNITS[data::GUNSHIP as usize].hp, "riflemen should scratch air");
+    }
+    #[test]
+    fn gunship_beats_tank_and_flak_beats_gunship_per_cost() {
+        use data::*;
+        let dpc = |a: u8, d: u8| {
+            let (a, d) = (&UNITS[a as usize], &UNITS[d as usize]);
+            assert!(can_hit(a, d));
+            (damage(a.weapon, a.damage, d.armor) as f64) / a.cooldown as f64 / a.cost as f64
+        };
+        assert!(dpc(GUNSHIP, TANK) > dpc(TANK, TANK));
+        assert!(dpc(FLAK, GUNSHIP) > dpc(RIFLEMAN, GUNSHIP));
+        assert!(!can_hit(&UNITS[GUNSHIP as usize], &UNITS[STRIKER as usize]));
+        assert!(!can_hit(&UNITS[FLAK as usize], &UNITS[TANK as usize]));
+    }
+    #[test]
+    fn striker_wrecks_structures() {
+        let mut w = World::new(4, 0);
+        spawn_at(&mut w, 100, 100, 0, data::STRIKER);
+        let f = spawn_at(&mut w, 104, 100, 1, data::TURRET);
+        for _ in 0..1200 {
+            w.step();
+        }
+        assert!(!w.entities[f as usize].alive, "striker failed to destroy a turret");
     }
 }

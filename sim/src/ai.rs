@@ -1,7 +1,7 @@
 //! Deterministic skirmish AI. It runs inside the simulation, uses only world state and issues ordinary
 //! commands scheduled for the next tick, exactly like a human player would. No cheating: no resource bonus.
 use super::*;
-use data::{BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
+use data::{AIRFIELD, BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
 
 /// Difficulty: 0 easy, 1 normal, 2 hard.
 const THINK_TICKS: [u32; 3] = [45, 30, 15];
@@ -67,6 +67,8 @@ impl World {
                     Some(TURRET)
                 } else if lv >= 1 && self.count(team, TECH_LAB) == 0 && credits >= 1200 {
                     Some(TECH_LAB)
+                } else if lv >= 2 && self.has_structure(team, TECH_LAB) && self.count(team, AIRFIELD) == 0 && credits >= 1200 {
+                    Some(AIRFIELD)
                 } else {
                     None
                 };
@@ -79,14 +81,27 @@ impl World {
                 }
             }
 
+            // Tech saving: once there is a small army, bank cash for the tech lab (and, on hard, the airfield) before spending more on units.
+            let army_n = self.entities.iter().filter(|e| e.alive && e.team == team && is_army(e.kind)).count();
+            let saving_for = if lv >= 2 && self.count(team, TECH_LAB) == 0 && army_n >= 12 { Some(TECH_LAB) } else if lv >= 2 && self.has_structure(team, TECH_LAB) && self.count(team, AIRFIELD) == 0 { Some(AIRFIELD) } else { None };
+            let saving = saving_for.map_or(false, |k| army_n >= 8 && credits < UNITS[k as usize].cost.max(1200) && self.count(team, HARVESTER) >= 2);
+
             // 2. Production: two harvesters first, then a rotating army mix.
-            if self.queues[team as usize].len() < QUEUE_MAX[lv] {
+            if !saving && self.queues[team as usize].len() < QUEUE_MAX[lv] {
                 let kind = if self.count(team, HARVESTER) + self.queues[team as usize].iter().filter(|q| q.0 == HARVESTER).count() < HARVESTERS[lv] {
                     HARVESTER
                 } else {
                     let tech = self.has_structure(team, TECH_LAB);
                     let seq: [u8; 7] = if tech { [0, 1, 2, data::ARTILLERY, data::HEAVY_TANK, 2, 1] } else { [0, 1, 2, 2, 1, 0, 2] };
-                    let k = seq[(self.ai_cycle[team as usize] % 7) as usize];
+                    let cyc = self.ai_cycle[team as usize];
+                    let mut k = seq[(cyc % 7) as usize];
+                    // Air: hard AI with an airfield mixes in gunships and strikers; anyone with a barracks answers enemy air with flak.
+                    let enemy_air = self.entities.iter().any(|e| e.alive && e.team != team && UNITS[e.kind as usize].air);
+                    if enemy_air && lv >= 1 && cyc % 3 == 1 && self.has_structure(team, BARRACKS) {
+                        k = data::FLAK;
+                    } else if lv >= 2 && cyc % 4 == 3 && self.has_structure(team, AIRFIELD) {
+                        k = if (cyc / 4) % 2 == 0 { data::GUNSHIP } else { data::STRIKER };
+                    }
                     self.ai_cycle[team as usize] += 1;
                     if k < 2 && !self.has_structure(team, BARRACKS) { 2 } else { k }
                 };
@@ -219,5 +234,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hard_ai_builds_air() {
+        let mut w = World::new_skirmish(41);
+        w.set_ai(1, 2);
+        for t in 0..9000 {
+            w.step();
+            if t % 900 == 0 { eprintln!("t{} cr {} tech {} constructing {} factory {}", t/15, w.credits[1], w.has_structure(1, TECH_LAB), w.entities.iter().any(|e| e.alive && e.team == 1 && e.build > 0), w.count(1, data::FACTORY)); }
+        }
+        let af = w.count(1, AIRFIELD);
+        let air = w.entities.iter().filter(|e| e.team == 1 && UNITS[e.kind as usize].air).count();
+        eprintln!("hard AI after 10 min: airfields {af}, air units ever built {air}");
+        assert!(af >= 1, "hard AI never built an airfield");
     }
 }

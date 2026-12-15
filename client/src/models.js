@@ -94,6 +94,24 @@ function build(kind, f) {
       if (mer) k.box(2.6, 1.0, 2.6, 0, 0.5, 0, p.hull).cyl(0.9, 0.9, 0.12, 0, 1.55, 0, p.trim, 0.45, 0, 16).cyl(0.05, 0.05, 1.0, 0, 1.2, 0, p.dark).sph(0.2, 0, 1.75, 0, p.accent).box(1.2, 0.8, 0.3, 0, 0.4, 1.35, p.dark);
       else k.box(2.7, 1.2, 2.7, 0, 0.6, 0, p.hull).cyl(0.4, 0.4, 1.8, -0.8, 1.8, -0.6, p.trim, 0, 0, 10).cyl(0.22, 0.25, 2.4, 0.9, 2.2, -0.9, p.dark).box(1.3, 0.8, 0.3, 0, 0.4, 1.4, p.dark).box(0.9, 0.12, 0.9, 0.5, 1.3, 0.6, p.accent);
       break;
+    case 17: // airfield: runway pad, hangar, control tower
+      k.box(3.2, 0.12, 3.2, 0, 0.06, 0, p.dark).box(0.25, 0.02, 2.6, 0, 0.14, 0, p.accent).box(1.2, 0.9, 1.1, -0.9, 0.55, -0.9, p.hull).cyl(0.55, 0.55, 1.1, -0.9, 0.9, -0.9, p.trim, 0, Math.PI / 2, 12).cyl(0.12, 0.14, 1.6, 1.1, 0.9, -1.0, p.trim).box(0.5, 0.3, 0.5, 1.1, 1.8, -1.0, mer ? p.glass : p.dark);
+      break;
+    case 18: // gunship: body, tail boom, rotor, skids, weapon pods
+      k.box(0.7, 0.6, 1.4, 0, 0.5, 0, p.hull).sph(0.38, 0, 0.55, 0.65, mer ? p.glass : p.dark).box(0.18, 0.2, 1.5, 0, 0.62, -1.3, p.hull).box(0.05, 0.5, 0.25, 0, 0.85, -2.0, p.dark).cyl(0.06, 0.06, 0.25, 0, 0.9, 0, p.dark)
+       .box(3.6, 0.04, 0.16, 0, 1.05, 0, p.dark).box(0.16, 0.04, 3.6, 0, 1.06, 0, p.dark).box(0.1, 0.1, 1.3, -0.45, 0.12, 0, p.trim).box(0.1, 0.1, 1.3, 0.45, 0.12, 0, p.trim)
+       .cyl(0.09, 0.09, 0.9, -0.55, 0.4, 0.3, p.accent, Math.PI / 2).cyl(0.09, 0.09, 0.9, 0.55, 0.4, 0.3, p.accent, Math.PI / 2);
+      if (!mer) k.box(0.9, 0.16, 0.9, 0, 0.9, -0.1, p.trim);
+      break;
+    case 19: // striker: fuselage, swept wings, tail fins
+      k.cyl(0.2, 0.3, 2.6, 0, 0.5, 0, p.hull, Math.PI / 2).cyl(0.01, 0.2, 0.9, 0, 0.5, 1.7, p.dark, Math.PI / 2).sph(0.2, 0, 0.7, 0.5, mer ? p.glass : p.dark)
+       .box(2.8, 0.06, 1.0, 0, 0.45, -0.3, mer ? p.trim : p.dark, 0).box(0.06, 0.6, 0.6, 0, 0.9, -1.1, p.accent).box(1.2, 0.05, 0.5, 0, 0.5, -1.2, p.trim).cyl(0.14, 0.18, 0.4, 0, 0.5, -1.45, p.dark, Math.PI / 2)
+       .box(0.14, 0.14, 0.6, -0.8, 0.3, -0.2, p.accent).box(0.14, 0.14, 0.6, 0.8, 0.3, -0.2, p.accent);
+      break;
+    case 20: // flak tank: hull, turret, twin raised barrels, radar
+      if (mer) k.box(1.2, 0.4, 2.0, 0, 0.4, 0, p.hull).box(0.9, 0.35, 0.9, 0, 0.78, -0.1, p.trim).cyl(0.05, 0.05, 1.3, -0.2, 1.15, 0.5, p.dark, 1.0).cyl(0.05, 0.05, 1.3, 0.2, 1.15, 0.5, p.dark, 1.0).cyl(0.3, 0.3, 0.05, 0, 1.2, -0.5, p.glass, 0.6, 0, 12);
+      else k.box(1.5, 0.55, 2.2, 0, 0.5, 0, p.hull).box(1.0, 0.5, 1.0, 0, 1.05, -0.1, p.hull).cyl(0.08, 0.08, 1.4, -0.28, 1.5, 0.45, p.dark, 1.0).cyl(0.08, 0.08, 1.4, 0.28, 1.5, 0.45, p.dark, 1.0).box(0.6, 0.06, 0.4, 0, 1.4, -0.6, p.accent).box(0.4, 0.5, 0.12, 0, 1.4, -0.7, p.trim);
+      break;
     default: // 8 turret
       if (mer) k.cyl(0.4, 0.5, 0.4, 0, 0.2, 0, p.dark).box(0.6, 0.5, 0.7, 0, 0.65, 0, p.hull).cyl(0.05, 0.05, 1.0, -0.12, 0.7, 0.7, p.trim, Math.PI / 2).cyl(0.05, 0.05, 1.0, 0.12, 0.7, 0.7, p.trim, Math.PI / 2).box(0.5, 0.08, 0.2, 0, 0.95, -0.2, p.accent);
       else k.box(1.0, 0.5, 1.0, 0, 0.25, 0, p.dark).cyl(0.35, 0.4, 0.5, 0, 0.75, 0, p.hull, 0, 0, 8).cyl(0.09, 0.11, 1.2, 0, 0.8, 0.8, p.trim, Math.PI / 2).box(0.5, 0.08, 0.2, 0, 1.05, -0.2, p.accent);
@@ -101,6 +119,6 @@ function build(kind, f) {
   return k.geometry();
 }
 
-export const KIND_COUNT = 17; // keep equal to the number of entries in sim data.rs UNITS
+export const KIND_COUNT = 21; // keep equal to the number of entries in sim data.rs UNITS
 export const GEO = [0, 1].map((f) => Array.from({ length: KIND_COUNT }, (_, kind) => build(kind, f)));
 export const MATERIAL = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 });

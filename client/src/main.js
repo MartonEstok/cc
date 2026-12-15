@@ -110,7 +110,8 @@ readState(); prev.set(buf);
 // One instanced mesh per (faction, kind): faction look is baked into the geometry (see models.js)
 const KCAP = Array.from({ length: KIND_COUNT }, (_, k) => [200, 200, 200, 30, 30, 60, 40, 30, 40, 10, 10, 200, 100, 100, 20][k] ?? 20);
 const bucket = [0, 1].map((f) => GEO[f].map((g, k) => { const m = new THREE.InstancedMesh(g, MATERIAL(), KCAP[k]); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; }));
-const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10;
+const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10 || k === 17;
+const AIR_ALT = (k) => (k === 18 ? 5 : k === 19 ? 8 : 0); // flyers are drawn above the ground
 const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester', 'Power plant', 'Barracks', 'Turret'];
 const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.55, 0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), 300);
 ring.frustumCulled = false; ring.renderOrder = 5; ring.count = 0; scene.add(ring);
@@ -121,7 +122,7 @@ const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
 const cmdTick = () => sim.sim_tick() + 1;
-const isArmy = (i) => (meta[i * ST + 1] <= 2 || (meta[i * ST + 1] >= 11 && meta[i * ST + 1] <= 13)) && meta[i * ST + 3];
+const isArmy = (i) => (meta[i * ST + 1] <= 2 || (meta[i * ST + 1] >= 11 && meta[i * ST + 1] <= 13) || (meta[i * ST + 1] >= 18 && meta[i * ST + 1] <= 20)) && meta[i * ST + 3];
 
 const AI_LEVEL = DIFF;
 sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the teal base
@@ -135,13 +136,13 @@ const btns = document.getElementById('btns'), stats = document.getElementById('s
   t.addEventListener('click', () => { bar.classList.toggle('min'); t.textContent = bar.classList.contains('min') ? '▴' : '▾'; }); }
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { save: 'Mentés', saved: 'Mentve', rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { airfield: 'Airfield', gunship: 'Gunship', striker: 'Striker', flak: 'Flak tank', save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { airfield: 'Repülőtér', gunship: 'Harci helikopter', striker: 'Csapásmérő', flak: 'Légvédelmi tank', save: 'Mentés', saved: 'Mentve', rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
 const btnDefs = [];
-const REQ = { rifleman: [7], rocketeer: [7], tank: [4], scout: [4], artillery: [4, 14], heavy: [4, 14], harvester: [4], barracks: [6], power: [4], turret: [7], techlab: [7] }; // required structure kind per button
+const REQ = { rifleman: [7], rocketeer: [7], tank: [4], scout: [4], artillery: [4, 14], heavy: [4, 14], harvester: [4], barracks: [6], power: [4], turret: [7], techlab: [7], airfield: [14], gunship: [17], striker: [17], flak: [7] }; // required structure kind per button
 function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', () => { audio.initAudio(); audio.click(); fn(); }); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
 function relabel() { for (const d of btnDefs) d.b.textContent = tr(d.key) + (d.cost ? ' ' + d.cost : ''); document.documentElement.lang = lang; }
 addBtn('rifleman', 100, () => sim.sim_command_produce(cmdTick(), 0, 0));
@@ -150,11 +151,15 @@ addBtn('tank', 700, () => sim.sim_command_produce(cmdTick(), 0, 2));
 addBtn('scout', 250, () => sim.sim_command_produce(cmdTick(), 0, 11));
 addBtn('artillery', 900, () => sim.sim_command_produce(cmdTick(), 0, 12));
 addBtn('heavy', 1400, () => sim.sim_command_produce(cmdTick(), 0, 13));
+addBtn('flak', 600, () => sim.sim_command_produce(cmdTick(), 0, 20));
+addBtn('gunship', 1000, () => sim.sim_command_produce(cmdTick(), 0, 18));
+addBtn('striker', 1200, () => sim.sim_command_produce(cmdTick(), 0, 19));
 addBtn('harvester', 800, () => sim.sim_command_produce(cmdTick(), 0, 5));
 addBtn('barracks', 500, () => startPlace(7));
 addBtn('power', 600, () => startPlace(6));
 addBtn('turret', 400, () => startPlace(8));
 addBtn('techlab', 900, () => startPlace(14));
+addBtn('airfield', 1200, () => startPlace(17));
 addBtn('sell', 0, () => { sellMode = !sellMode; repairMode = false; placing = null; });
 addBtn('repair', 0, () => { repairMode = !repairMode; sellMode = false; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
@@ -291,14 +296,15 @@ const matchStats = Object.assign({ ticks: 0, killed: 0, lost: 0, built: 0, earne
 let lastCredits = sim.sim_credits(0);
 const fx = createFx(scene);
 const ghosts = []; // collapsing wrecks: models that sink and tilt before disappearing
+BAR_H[17] = 3; BAR_H[18] = 1.8; BAR_H[19] = 1.4; BAR_H[20] = 2;
 const COLLAPSE = (k) => (IS_STRUCT(k) ? 1.8 : 0.9);
 function deathFx(i) {
   const o = i * ST, kind = meta[o + 1], x = buf[i * 2], z = buf[i * 2 + 1];
   const seen = meta[o] === 0 || sim_fogAt(x, z) === 2;
   if (!seen) return;
   const gy = Math.max(height(x, z), 0);
-  fx.explode(x - OFF, gy, z - OFF, IS_STRUCT(kind) ? 2.4 : kind === 0 || kind === 1 ? 0.45 : 1);
-  if (IS_STRUCT(kind) || [2, 5, 11, 12, 13].includes(kind)) ghosts.push({ kind, team: meta[o], x, z, t: 0, tilt: (Math.random() - 0.5) * 0.5, yaw: heading[i], ruin: IS_STRUCT(kind) ? 6 : 0, smokeT: 0 });
+  fx.explode(x - OFF, gy + AIR_ALT(kind), z - OFF, IS_STRUCT(kind) ? 2.4 : kind === 0 || kind === 1 ? 0.45 : 1);
+  if (IS_STRUCT(kind) || [2, 5, 11, 12, 13, 20].includes(kind)) ghosts.push({ kind, team: meta[o], x, z, t: 0, tilt: (Math.random() - 0.5) * 0.5, yaw: heading[i], ruin: IS_STRUCT(kind) ? 6 : 0, smokeT: 0 });
 }
 function sim_fogAt(x, z) { return new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP)[((z | 0) * MAP) + (x | 0)]; }
 const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
@@ -439,12 +445,12 @@ renderer.setAnimationLoop(() => {
     const bp = meta[i * ST + 6] / 100; // construction progress for structures
     const gy = Math.max(height(x, z), 0);
     dummy.scale.set(1, IS_STRUCT(kind) ? 0.2 + 0.8 * bp : 1, 1);
-    dummy.position.set(x - OFF, gy, z - OFF);
+    dummy.position.set(x - OFF, gy + AIR_ALT(kind), z - OFF);
     dummy.rotation.y = IS_STRUCT(kind) ? 0 : heading[i];
     dummy.updateMatrix();
     const m = bucket[team][kind], c = cnt[team][kind]++;
     if (c < KCAP[kind]) m.setMatrixAt(c, dummy.matrix);
-    if ((selected.has(i) || meta[i * ST + 2] < 100) && meta[i * ST + 6] === 100) pushBar(x - OFF, gy + (BAR_H[kind] ?? 3), z - OFF, IS_STRUCT(kind) ? 2.6 : 1.3, meta[i * ST + 2]);
+    if ((selected.has(i) || meta[i * ST + 2] < 100) && meta[i * ST + 6] === 100) pushBar(x - OFF, gy + AIR_ALT(kind) + (BAR_H[kind] ?? 3), z - OFF, IS_STRUCT(kind) ? 2.6 : 1.3, meta[i * ST + 2]);
     if (selected.has(i) && rings < 300) {
       const r = IS_STRUCT(kind) ? 2.2 : kind === 2 || kind === 5 ? 1.5 : 0.8;
       dummy.scale.set(r, 1, r); dummy.position.y = gy + 0.08; dummy.rotation.y = 0; dummy.updateMatrix(); ring.setMatrixAt(rings++, dummy.matrix);

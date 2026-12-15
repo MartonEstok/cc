@@ -22,7 +22,7 @@ pub const SHOCK_SPEED: Fx = Fx::ratio(4, 5);
 pub const ZONE_RADIUS: Fx = Fx::from_int(11);
 pub const ZONE_TICKS: u32 = TICK_HZ * 45;
 /// Radiation damage per second by armour (infantry, vehicle, structure).
-pub const ZONE_DPS: [i32; 3] = [4, 1, 0];
+pub const ZONE_DPS: [i32; 4] = [4, 1, 0, 0];
 /// Interceptor: engagement range (tiles, around the site), reload, and interceptor flight time.
 pub const INTERCEPT_RANGE: Fx = Fx::from_int(18);
 pub const INTERCEPT_RELOAD: u32 = TICK_HZ * 90;
@@ -43,7 +43,7 @@ pub const BOMB_INTERVAL: u32 = 2;
 pub const BOMB_RADIUS: Fx = Fx::ratio(7, 2);
 pub const BOMB_DAMAGE: i32 = 260;
 /// Bomb damage percent by armour (infantry, vehicle, structure).
-pub const BOMB_ARMOR: [i32; 3] = [100, 80, 60];
+pub const BOMB_ARMOR: [i32; 4] = [100, 80, 60, 0]; // carpet bombs hit the ground only; flyers are untouched
 
 /// Strike kinds.
 pub const NUKE: u8 = 0;

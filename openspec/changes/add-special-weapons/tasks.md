@@ -7,7 +7,7 @@
 - [x] 1.6 VFX: fireball shader, shockwave ring + air shock distortion (WebGPU) + condensation shell
 - [x] 1.7 VFX: mushroom cloud, debris, scorch, molten crater, radiation overlay, ash
 - [ ] 1.8 Quality tiers + pre-warm done (`?q=low|med|high`, auto: WebGPU high, WebGL2 low); perf capture on the iPad still open
-- [ ] 1.9 Second weapon (carpet strike) reusing targeting
+- [x] 1.9 Second weapon: carpet strike from a strike uplink (3 min charge, 5 s warning, 8 s bomber approach, 14 bombs along the run), same targeting UI; normal and hard AI use it
 - [x] 1.10 AI: hard AI builds and fires a silo; normal and hard build an interceptor after seeing an enemy silo
 - [x] 1.11 Procedural audio: siren, countdown pips, launch roar, blast with distance delay and muffling, Geiger counter
 - [x] 1.12 Determinism: `replays/nuke.txt` verified natively and in Wasm in CI

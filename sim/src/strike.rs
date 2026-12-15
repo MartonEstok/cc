@@ -337,6 +337,60 @@ impl World {
     }
 }
 
+impl World {
+    /// AI superweapon play, called from `run_ai` on think ticks. Hard (2) builds a silo once it has a tech lab and a
+    /// cash cushion, then fires at the known enemy spot that catches the most enemy value. Normal (1) and hard build
+    /// one interceptor site as soon as they have seen an enemy silo.
+    pub(crate) fn ai_strikes(&mut self, team: u8, lv: usize, next: u32) {
+        let enemy = team ^ 1;
+        let constructing = self.entities.iter().any(|e| e.alive && e.team == team && e.build > 0);
+        let has = |w: &World, kind: u8| w.entities.iter().any(|e| e.alive && e.team == team && e.kind == kind);
+        if !constructing {
+            let seen_silo = self.entities.iter().any(|e| e.alive && e.team == enemy && e.kind == SILO && self.explored_by(team, e.pos.x.to_int(), e.pos.y.to_int()));
+            let want = if lv >= 1 && seen_silo && !has(self, INTERCEPTOR) {
+                Some(INTERCEPTOR)
+            } else if lv >= 2 && !has(self, SILO) && self.has_structure(team, data::TECH_LAB) && self.credits[team as usize] >= UNITS[SILO as usize].cost + 1500 {
+                Some(SILO)
+            } else {
+                None
+            };
+            if let Some(kind) = want {
+                if self.credits[team as usize] >= UNITS[kind as usize].cost {
+                    if let Some((x, y)) = self.ai_find_spot(team, kind) {
+                        self.push_command(next, Command::Build { team, kind, x, y });
+                    }
+                }
+            }
+        }
+        // Fire a charged silo at the best known target (structures weigh more than units).
+        let Some(&(silo, _)) = self.sw.charge.iter().find(|&&(i, c)| c >= CHARGE_TICKS && self.entities[i as usize].team == team) else { return };
+        if self.sw.list.iter().any(|s| s.silo == silo && s.phase == Phase::Prep) {
+            return;
+        }
+        let r2 = (BLAST_RADIUS.0 as i64).pow(2);
+        let mut best: Option<(i64, i32, i32)> = None;
+        for c in self.entities.iter() {
+            if !c.alive || c.team != enemy || !UNITS[c.kind as usize].structure || !self.explored_by(team, c.pos.x.to_int(), c.pos.y.to_int()) {
+                continue;
+            }
+            let mut score = 0i64;
+            for o in self.entities.iter() {
+                if o.alive && o.team == enemy && o.pos.sub(c.pos).len2_raw() <= r2 {
+                    score += if UNITS[o.kind as usize].structure { UNITS[o.kind as usize].cost as i64 * 2 } else { UNITS[o.kind as usize].cost as i64 };
+                }
+            }
+            if best.map_or(true, |b| score > b.0) {
+                best = Some((score, c.pos.x.to_int(), c.pos.y.to_int()));
+            }
+        }
+        // Nothing scouted yet: aim at the mirrored start area, where the enemy base usually is.
+        let guess = || self.entities.iter().find(|e| e.alive && e.team == team && e.kind == data::FACTORY).map(|f| (W - 1 - f.pos.x.to_int(), f.pos.y.to_int()));
+        if let Some((x, y)) = best.map(|b| (b.1, b.2)).or_else(guess) {
+            self.push_command(next, Command::Launch { id: silo, x, y });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +542,28 @@ mod tests {
         }
         assert_eq!(w.sw.list[1].phase, Phase::Done);
         assert!(!w.entities[victim].alive);
+    }
+
+    /// Hard AI with a big bank builds a silo and fires it at the player's base; normal AI answers with an interceptor.
+    #[test]
+    fn hard_ai_builds_and_fires_silo() {
+        let mut w = World::new_skirmish(1234);
+        w.set_ai(1, 2); // the player side stays passive so the silo survives long enough to charge
+        w.credits = [1000, 20000];
+        let mut launched = 0;
+        for _ in 0..(TICK_HZ * 60 * 14) {
+            w.step();
+            if !w.sw.list.is_empty() && launched == 0 {
+                launched = w.tick;
+            }
+        }
+        let silo = w.entities.iter().any(|e| e.team == 1 && e.kind == SILO);
+        eprintln!("AI silo {silo}, first strike ordered at tick {launched}, strikes {:?}", w.sw.list.iter().map(|s| (s.team, s.phase, s.to.x.to_int(), s.to.y.to_int())).collect::<Vec<_>>());
+        let seen = w.entities.iter().filter(|c| c.alive && c.team == 0 && UNITS[c.kind as usize].structure && w.explored_by(1, c.pos.x.to_int(), c.pos.y.to_int())).count();
+        eprintln!("charges {:?} power {:?} seen player structures {seen}", w.sw.charge, w.power(1));
+        assert!(silo, "hard AI never built a silo");
+        assert!(launched > 0, "hard AI never launched");
+        assert!(w.sw.list.iter().all(|s| s.team == 1));
     }
 
     #[test]

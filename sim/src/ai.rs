@@ -24,7 +24,7 @@ impl World {
     }
 
     /// First legal spot for `kind` near the factory, scanning rings on a 4-tile lattice so lanes stay open.
-    fn ai_find_spot(&self, team: u8, kind: u8) -> Option<(i32, i32)> {
+    pub(crate) fn ai_find_spot(&self, team: u8, kind: u8) -> Option<(i32, i32)> {
         let f = self.entities.iter().find(|e| e.alive && e.team == team && e.kind == FACTORY)?;
         let (fx, fy) = (f.pos.x.to_int(), f.pos.y.to_int());
         for r in 1..=4i32 {
@@ -121,6 +121,9 @@ impl World {
                     }
                 }
             }
+
+            // 4. Superweapons (strike.rs): hard AI builds and fires a silo; normal and hard answer an enemy silo with an interceptor.
+            self.ai_strikes(team, lv, next);
         }
     }
 }

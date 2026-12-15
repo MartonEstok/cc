@@ -1,10 +1,13 @@
 ## 1. M2 Nuke slice
-- [ ] 1.1 Silo charge/launch rules + sim events
-- [ ] 1.2 Impact damage falloff + radiation zone
-- [ ] 1.3 Interceptor logic
-- [ ] 1.4 Targeting UI + minimap warning
-- [ ] 1.5 VFX: missile + trail, flash + light
-- [ ] 1.6 VFX: fireball shader, shockwave ring + displacement
-- [ ] 1.7 VFX: mushroom cloud, debris, scorch decals, radiation overlay
-- [ ] 1.8 Quality tiers + pre-warm + perf capture (nuke scene benchmark)
+- [x] 1.1 Silo charge/launch rules + sim events (`sim/src/strike.rs`: 5 min charge, half speed on low power, 10 s public countdown, 20 s flight; destroying the silo during the countdown aborts)
+- [x] 1.2 Impact damage falloff + radiation zone (blast front expands 0.8 tile/tick; kill radius 5, falloff to 14; zone 11 tiles for 45 s hurts infantry and blocks harvesting)
+- [x] 1.3 Interceptor logic (interceptor site, 18-tile cover, engages in the descending half, 90 s reload)
+- [x] 1.4 Targeting UI + minimap warning (LAUNCH, tap target, Fire; banner, red vignette, edge arrow, pulsing minimap ring, missile dot)
+- [x] 1.5 VFX: missile + trail, flash + light
+- [x] 1.6 VFX: fireball shader, shockwave ring + air shock distortion (WebGPU) + condensation shell
+- [x] 1.7 VFX: mushroom cloud, debris, scorch, molten crater, radiation overlay, ash
+- [ ] 1.8 Quality tiers + pre-warm done (`?q=low|med|high`, auto: WebGPU high, WebGL2 low); perf capture on the iPad still open
 - [ ] 1.9 Second weapon (carpet strike) reusing targeting
+- [x] 1.10 AI: hard AI builds and fires a silo; normal and hard build an interceptor after seeing an enemy silo
+- [x] 1.11 Procedural audio: siren, countdown pips, launch roar, blast with distance delay and muffling, Geiger counter
+- [x] 1.12 Determinism: `replays/nuke.txt` verified natively and in Wasm in CI

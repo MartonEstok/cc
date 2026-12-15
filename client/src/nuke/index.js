@@ -1,7 +1,7 @@
 // Strike system: reads strike records from the sim every frame and drives effects, warnings, audio,
 // launch controls, post-processing (bloom only while an effect is live) and camera shake.
 import * as THREE from 'three/webgpu';
-import { pass } from 'three/tsl';
+import { length, mx_noise_float, pass, screenUV, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { NukeEffect, missilePath, LOOK, TICK } from './effect.js';
 import { Particles } from './particles.js';
@@ -22,7 +22,7 @@ function pickQuality(renderer) {
   const webgpu = !!renderer.backend?.isWebGPUBackend;
   const tier = p === 'low' || p === 'med' || p === 'high' ? p : webgpu ? 'high' : 'low';
   const q = new URLSearchParams(location.search);
-  return { tier, webgpu, n: tier === 'high' ? 1 : tier === 'med' ? 0.65 : 0.38, distortion: tier !== 'low' && webgpu && !q.has('nodist'), bloom: tier === 'high' && !q.has('nobloom') };
+  return { tier, webgpu, n: tier === 'high' ? 1 : tier === 'med' ? 0.65 : 0.38, distortion: tier === 'high' && !q.has('nodist'), bloom: tier === 'high' && !q.has('nobloom') };
 }
 
 export async function createNuke(o) {
@@ -46,10 +46,21 @@ export async function createNuke(o) {
 
   // ---- post-processing (bloom) only while an effect needs it ----
   let post = null, bloomNode = null;
+  const dist = { shock: uniform(new THREE.Vector4()), haze: uniform(new THREE.Vector4()), aspect: uniform(1), time: uniform(0) };
   if (quality.bloom) {
     try {
       post = new THREE.PostProcessing(renderer);
-      const sp = pass(scene, cam); const col = sp.getTextureNode('output');
+      const sp = pass(scene, cam); const tex = sp.getTextureNode('output');
+      // Screen-space distortion: a refracting ring for the air shock and a shimmering patch of heat haze.
+      const asp = vec2(dist.aspect, 1), uv = screenUV;
+      const d = uv.sub(dist.shock.xy).mul(asp), L = length(d);
+      const band = L.sub(dist.shock.z).div(0.03); const ring = band.mul(band).negate().exp().mul(dist.shock.w);
+      const off1 = d.div(L.max(0.0001)).div(asp).mul(ring).mul(-0.018);
+      const dh = uv.sub(dist.haze.xy).mul(asp);
+      const hm = smoothstep(dist.haze.z, dist.haze.z.mul(0.35), length(dh)).mul(dist.haze.w);
+      const nq = vec3(uv.mul(vec2(dist.aspect.mul(28), 28)), dist.time.mul(1.7));
+      const off2 = vec2(mx_noise_float(nq), mx_noise_float(nq.add(vec3(7.3, 1.1, 0)))).mul(hm).mul(0.006);
+      const col = quality.distortion ? tex.sample(uv.add(off1).add(off2)) : tex;
       bloomNode = bloom(col, 0, 0.55, 0.92);
       post.outputNode = col.add(bloomNode);
     } catch (e) { console.warn('bloom unavailable', e); post = null; }
@@ -132,7 +143,6 @@ export async function createNuke(o) {
     sys.smoke.begin(); sys.glow.begin();
     e.update(fake.impact + 3 * TICK, cam, 0);
     e.missile.visible = true; e.icptMesh.visible = true; e.decal.mg.visible = true; e.decal.md.visible = true;
-    if (e.shock) { e.shock.mesh.visible = true; e.haze.mesh.visible = true; }
     e.cond.mesh.visible = true;
     sys.smoke.end(cam); sys.glow.end(cam);
     try { await renderer.compileAsync(scene, cam); } catch (err) { console.warn('prewarm', err); }
@@ -150,7 +160,7 @@ export async function createNuke(o) {
     readStrikes();
     sys.smoke.begin(); sys.glow.begin();
     let flash = 0, li = 0, bl = 0; const lc = new THREE.Color(), lp = new THREE.Vector3();
-    let warn = null; shake = 0; let geiger = 0;
+    let warn = null; shake = 0; let geiger = 0; let bestShock = null, bestHaze = null;
     const focus = { x: o.target.x - OFF, z: o.target.z - OFF };
     for (const r of recs) {
       let e = effects.get(r.k);
@@ -173,6 +183,8 @@ export async function createNuke(o) {
       flash = Math.max(flash, out.flash);
       if (out.light > li) { li = out.light; lc.copy(out.lightColor); lp.copy(out.lightPos); }
       bl = Math.max(bl, out.bloom);
+      if (out.shock && out.shock.s > (bestShock?.s ?? 0.01)) bestShock = out.shock;
+      if (out.haze && out.haze.s > (bestHaze?.s ?? 0.01)) bestHaze = out.haze;
       const t = out.t, dist = Math.hypot(r.to.x - focus.x, r.to.z - focus.z);
       const own = r.team === 0;
       if (r.kind === 1) { // carpet strike: warnings, drone, per-bomb sound and shake
@@ -208,7 +220,9 @@ export async function createNuke(o) {
     sys.smoke.end(cam); sys.glow.end(cam);
     light.intensity = li; if (li > 0) { light.color.copy(lc); light.position.copy(lp); }
     if (bloomNode) bloomNode.strength.value = Math.min(2.5, bl);
-    usePost = !!post && bl > 0.02;
+    dist.aspect.value = innerWidth / innerHeight; dist.time.value = clock;
+    toScreen(bestShock, dist.shock.value); toScreen(bestHaze, dist.haze.value);
+    usePost = !!post && (bl > 0.02 || dist.shock.value.w > 0 || dist.haze.value.w > 0);
     flashEl.style.opacity = Math.min(1, flash).toFixed(3);
     sfx.geiger(geiger);
     // banner, vignette, edge arrow
@@ -222,6 +236,17 @@ export async function createNuke(o) {
     else { banner.style.display = 'none'; vignette.style.opacity = 0; arrow.style.display = 'none'; }
     updateSilos(tick, clock);
     updatePanel();
+  }
+
+  // World sphere (centre, radius) -> screen uv centre, radius in uv-height units; strength 0 when behind the camera.
+  const sv = new THREE.Vector3(), up = new THREE.Vector3();
+  function toScreen(src, out) {
+    if (!src) { out.set(0, 0, 0, 0); return; }
+    sv.copy(src.pos).project(cam);
+    if (sv.z > 1) { out.set(0, 0, 0, 0); return; }
+    up.setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(src.r).add(src.pos).project(cam);
+    const r = Math.abs(up.y - sv.y) * 0.5 + Math.abs(up.x - sv.x) * 0.5 * (innerWidth / innerHeight);
+    out.set(sv.x * 0.5 + 0.5, 0.5 - sv.y * 0.5, r, src.s); // screenUV has its origin at the top left
   }
 
   function edgeArrow(p) {

@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 import {
   abs, atan, float, length, mix, mx_fractal_noise_float, mx_fractal_noise_vec3, mx_noise_float, normalView, normalWorld,
-  positionLocal, positionViewDirection, screenUV, smoothstep, uniform, vec2, vec3, vec4, viewportSharedTexture, instancedDynamicBufferAttribute,
+  positionLocal, positionViewDirection, smoothstep, uniform, vec2, vec3, vec4, instancedDynamicBufferAttribute,
 } from 'three/tsl';
 
 const TAU = Math.PI * 2;
@@ -70,7 +70,8 @@ export class NukeEffect {
     this.buildDecal();
     this.buildDebris(R, Math.round(300 * q));
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3();
-    this.out = { flash: 0, light: 0, lightColor: new THREE.Color(), lightPos: new THREE.Vector3(), bloom: 0, t: -1e9, dead: false, missile: null };
+    this.out = { flash: 0, light: 0, lightColor: new THREE.Color(), lightPos: new THREE.Vector3(), bloom: 0, t: -1e9, dead: false, missile: null,
+      shock: { pos: new THREE.Vector3(), r: 0, s: 0 }, haze: { pos: new THREE.Vector3(), r: 0, s: 0 } };
   }
 
   // ---------------------------------------------------------------- builders
@@ -136,25 +137,9 @@ export class NukeEffect {
     m.colorNode = vec4(vec3(0.92, 0.93, 0.95), fres.pow(1.6).mul(n).mul(uEnv).clamp(0, 1));
     const cond = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), m); cond.visible = false; cond.renderOrder = 13;
     this.cond = { mesh: cond, uEnv, uT }; this.group.add(cond);
-    if (!this.ctx.quality.distortion) return;
-    // Air shock: refracts what is behind it, strongest at the rim.
-    const uS = uniform(0);
-    const f2 = float(1).sub(normalView.dot(positionViewDirection).abs().clamp(0, 1));
-    const band = f2.pow(3.0).mul(uS);
-    const dm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    dm.colorNode = vec4(viewportSharedTexture(screenUV.add(normalView.xy.mul(band).mul(-0.045))).rgb, smoothstep(0.0, 0.15, band));
-    const shock = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), dm); shock.visible = false; shock.renderOrder = 14;
-    // Heat haze around and above the fireball.
-    const uH = uniform(0), uHT = uniform(0);
-    const hn = mx_noise_float(positionLocal.mul(4.0).add(vec3(0, uHT.mul(-1.6), 0)));
-    const hn2 = mx_noise_float(positionLocal.mul(4.0).add(vec3(5.2, uHT.mul(-1.3), 1.3)));
-    const f3 = normalView.dot(positionViewDirection).abs().clamp(0, 1);
-    const hb = smoothstep(0.0, 0.5, f3).mul(uH);
-    const hm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    hm.colorNode = vec4(viewportSharedTexture(screenUV.add(vec2(hn, hn2).mul(hb).mul(0.012))).rgb, smoothstep(0.0, 0.2, hb));
-    const haze = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), hm); haze.visible = false; haze.renderOrder = 15;
-    this.shock = { mesh: shock, uS }; this.haze = { mesh: haze, uH, uHT };
-    this.group.add(shock, haze);
+    // Air shock and heat haze are screen-space distortions applied in the post pass (index.js); the effect
+    // only reports where they are (see out.shock / out.haze). Meshes sampling the viewport rendered black
+    // inside the bloom pass on WebGPU, so they are gone.
   }
 
   buildDecal() {
@@ -230,7 +215,7 @@ export class NukeEffect {
     const intercepted = rec.icptAt > 0;
     const ti = intercepted ? (tick - rec.icptAt) / TICK : -1e9;
     const blasts = !intercepted && rec.phase !== 5;
-    o.t = t; o.flash = 0; o.light = 0; o.bloom = 0; o.missile = null;
+    o.t = t; o.flash = 0; o.light = 0; o.bloom = 0; o.missile = null; o.shock.s = 0; o.haze.s = 0;
     const smoke = this.sys.smoke, glow = this.sys.glow;
     const B = this.burst || (this.burst = new THREE.Vector3(C.x, C.y + LOOK.burstHeight, C.z));
 
@@ -317,12 +302,10 @@ export class NukeEffect {
     const ce = sm(0.12, 0.45, t) * (1 - sm(0.9, 2.4, t)) * 0.3;
     this.cond.mesh.visible = ce > 0.002;
     if (this.cond.mesh.visible) { this.cond.mesh.position.copy(B); this.cond.mesh.scale.setScalar(shockR * 1.04 + 2); this.cond.uEnv.value = ce; this.cond.uT.value = t; }
-    if (this.shock) {
-      const se = (1 - sm(0.3, 4.5, t)) * sm(0, 0.08, t);
-      this.shock.mesh.visible = se > 0.01; this.shock.mesh.position.copy(B); this.shock.mesh.scale.setScalar(shockR + 0.5); this.shock.uS.value = se;
-      const he = sm(0, 0.5, t) * (1 - sm(14, 24, t));
-      this.haze.mesh.visible = he > 0.01; this.haze.mesh.position.set(B.x, Hc + fr * 0.35, B.z); this.haze.mesh.scale.set(fr * 1.5, fr * 1.9, fr * 1.5); this.haze.uH.value = he; this.haze.uHT.value = clock;
-    }
+    const se = (1 - sm(0.3, 4.5, t)) * sm(0, 0.08, t);
+    o.shock.s = se; o.shock.r = shockR + 0.5; o.shock.pos.copy(B);
+    const he = sm(0, 0.5, t) * (1 - sm(14, 24, t));
+    o.haze.s = he; o.haze.r = fr * 1.6; o.haze.pos.set(B.x, Hc + fr * 0.5, B.z);
 
     // Cloud: toroidal cap, dome filler, stem, base surge
     const sun = this.ctx.sunDir;
@@ -476,7 +459,6 @@ export class NukeEffect {
 
   hideBlast() {
     this.fire.mesh.visible = false; this.cond.mesh.visible = false; this.debris.mesh.visible = false;
-    if (this.shock) { this.shock.mesh.visible = false; this.haze.mesh.visible = false; }
   }
 
   /** Keep only the scorch decal (the ground stays burnt for the rest of the match). */

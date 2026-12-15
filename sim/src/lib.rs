@@ -3,6 +3,7 @@
 pub mod data;
 mod ai;
 mod econ;
+mod fog;
 pub mod fixed;
 pub mod map;
 pub mod path;
@@ -75,6 +76,7 @@ pub struct World {
     pub ore: Vec<i32>,
     pub credits: [i32; 2],
     pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
+    pub fog: [Vec<u8>; 2],           // 0 unexplored, 1 explored, 2 visible
     pub ai: [Option<u8>; 2],         // AI difficulty per team (None = human)
     pub ai_cycle: [u32; 2],
     pub sw: strike::Strikes,
@@ -131,6 +133,7 @@ impl World {
             ore: vec![0; (W * H) as usize],
             credits: [data::START_CREDITS; 2],
             queues: [Vec::new(), Vec::new()],
+            fog: [vec![0; (W * H) as usize], vec![0; (W * H) as usize]],
             ai: [None, None],
             ai_cycle: [0, 0],
             sw: strike::Strikes::default(),
@@ -238,6 +241,7 @@ impl World {
         self.update_projectiles();
         self.run_strikes();
         self.release_dead_footprints();
+        self.update_fog();
         self.run_production();
         self.run_ai();
         self.tick += 1;
@@ -448,6 +452,7 @@ impl World {
         };
         feed(self.tick as u64);
         feed(self.rng.0);
+        feed(self.fog[0].iter().filter(|&&c| c > 0).count() as u64 * 65537 + self.fog[1].iter().filter(|&&c| c > 0).count() as u64);
         feed(self.ai_cycle[0] as u64 * 31 + self.ai_cycle[1] as u64);
         feed(self.credits[0] as u32 as u64);
         feed(self.credits[1] as u32 as u64);
@@ -561,6 +566,11 @@ pub extern "C" fn sim_power(team: u32) -> i32 {
         let (g, u) = w.power(team as u8);
         g.min(9999) * 10000 + u.min(9999)
     })
+}
+/// Fog grid for `team` (u8 per cell: 0 unexplored, 1 explored, 2 visible), row-major 256x256.
+#[no_mangle]
+pub extern "C" fn sim_fog(team: u32) -> *const u8 {
+    WORLD.lock().unwrap().as_ref().map_or(core::ptr::null(), |w| w.fog[(team & 1) as usize].as_ptr())
 }
 static PROJ: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 /// Projectiles as [x, y, weapon] triples (x,y raw Q16.16); returns pointer, count via sim_proj_count.
@@ -845,7 +855,7 @@ mod tests {
         }
         eprintln!("avg tick cost, 300 units: {} us", t.elapsed().as_micros() / 600);
     }
-    const GOLDEN: u64 = 8293674957599576305;
+    const GOLDEN: u64 = 62818994616034425;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

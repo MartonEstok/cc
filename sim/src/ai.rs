@@ -93,15 +93,19 @@ impl World {
                 let me = self.entities[army[0] as usize].pos;
                 let mut best: Option<(i64, usize)> = None;
                 for (j, o) in self.entities.iter().enumerate() {
-                    if o.alive && o.team != team && UNITS[o.kind as usize].structure {
+                    if o.alive && o.team != team && UNITS[o.kind as usize].structure && self.explored_by(team, o.pos.x.to_int(), o.pos.y.to_int()) {
                         let d = o.pos.sub(me).len2_raw();
                         if best.map_or(true, |(bd, _)| d < bd) {
                             best = Some((d, j));
                         }
                     }
                 }
-                if let Some((_, j)) = best {
-                    let (tx, ty) = (self.entities[j].pos.x.to_int(), self.entities[j].pos.y.to_int());
+                // Only structures the AI has already seen are known; otherwise scout the mirrored start area.
+                let target = match best {
+                    Some((_, j)) => Some((self.entities[j].pos.x.to_int(), self.entities[j].pos.y.to_int())),
+                    None => self.entities.iter().find(|e| e.alive && e.team == team && e.kind == FACTORY).map(|f| (W - 1 - f.pos.x.to_int(), f.pos.y.to_int())),
+                };
+                if let Some((tx, ty)) = target {
                     for id in army {
                         let (ox, oy) = ((id as i32 % 5) - 2, ((id as i32 / 5) % 5) - 2);
                         self.push_command(next, Command::AttackMove { id, x: tx + ox * 2, y: ty + oy * 2 });

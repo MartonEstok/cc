@@ -233,10 +233,16 @@ const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 
 { const g = mmBase.getContext('2d'), im = g.createImageData(MAP, MAP);
   for (let i = 0; i < MAP * MAP; i++) { const r = baseColors0[i * 3], gg = baseColors0[i * 3 + 1], b = baseColors0[i * 3 + 2]; im.data.set([r * 255, gg * 255, b * 255, 255], i * 4); }
   g.putImageData(im, 0, 0); }
+const mmFog = document.createElement('canvas'); mmFog.width = mmFog.height = MAP;
+const fogData = new ImageData(MAP, MAP);
+function fogImg(f) { for (let i = 0; i < MAP * MAP; i++) { fogData.data[i * 4 + 3] = f[i] === 2 ? 0 : f[i] === 1 ? 110 : 235; } return fogData; }
 function drawMinimap() {
   const k = mm.width / MAP; mmc.drawImage(mmBase, 0, 0, mm.width, mm.height);
+  const fogMM = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
+  mmFog.getContext('2d').putImageData(fogImg(fogMM), 0, 0); mmc.drawImage(mmFog, 0, 0, mm.width, mm.height);
   for (let i = 0; i < N; i++) {
     if (!meta[i * ST + 3]) continue;
+    if (meta[i * ST] === 1 && fogMM[((buf[i * 2 + 1] | 0) * MAP) + (buf[i * 2] | 0)] !== 2) continue;
     mmc.fillStyle = meta[i * ST] === 0 ? '#d9822b' : '#3f9a98';
     const big = IS_STRUCT(meta[i * ST + 1]); const sz = big ? 5 : 2.5;
     mmc.fillRect(buf[i * 2] * k - sz / 2, buf[i * 2 + 1] * k - sz / 2, sz, sz);
@@ -244,15 +250,17 @@ function drawMinimap() {
   mmc.strokeStyle = '#fff'; mmc.lineWidth = 1.5; const vw = dist * 0.9 * k; mmc.strokeRect(target.x * k - vw / 2, target.z * k - vw / 2, vw, vw);
 }
 mm.addEventListener('pointerdown', (e) => { const r = mm.getBoundingClientRect(); target.x = (e.clientX - r.left) / r.width * MAP; target.z = (e.clientY - r.top) / r.height * MAP; e.stopPropagation(); });
-// Ore overlay: tint terrain vertex colours where ore remains (refreshed twice a second)
+// Ore + fog overlay on terrain vertex colours (refreshed twice a second)
 const oreColor = new THREE.Color(0xe0b13a);
-function refreshOre() {
+function refreshOre() { // terrain colours = base + ore tint, darkened by fog of war (0 unexplored, 1 explored, 2 visible)
   const ore = new Int32Array(sim.memory.buffer, sim.sim_ore(), MAP * MAP);
+  const fog = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   for (let i = 0; i < MAP * MAP; i++) {
-    const k = ore[i] > 0 ? Math.min(0.35 + ore[i] / 1200, 0.85) : 0;
-    colors[i * 3] = baseColors[i * 3] + (oreColor.r - baseColors[i * 3]) * k;
-    colors[i * 3 + 1] = baseColors[i * 3 + 1] + (oreColor.g - baseColors[i * 3 + 1]) * k;
-    colors[i * 3 + 2] = baseColors[i * 3 + 2] + (oreColor.b - baseColors[i * 3 + 2]) * k;
+    const k = ore[i] > 0 && fog[i] > 0 ? Math.min(0.35 + ore[i] / 1200, 0.85) : 0;
+    const f = fog[i] === 2 ? 1 : fog[i] === 1 ? 0.55 : 0.14;
+    colors[i * 3] = (baseColors[i * 3] + (oreColor.r - baseColors[i * 3]) * k) * f;
+    colors[i * 3 + 1] = (baseColors[i * 3 + 1] + (oreColor.g - baseColors[i * 3 + 1]) * k) * f;
+    colors[i * 3 + 2] = (baseColors[i * 3 + 2] + (oreColor.b - baseColors[i * 3 + 2]) * k) * f;
   }
   geo.attributes.color.needsUpdate = true;
 }
@@ -317,6 +325,7 @@ renderer.setAnimationLoop(() => {
   simAcc += dt; lastT = now;
   while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
+  const fogNow = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   const factories = [0, 0];
   const cnt = [new Int32Array(9), new Int32Array(9)];
   let rings = 0;
@@ -324,6 +333,7 @@ renderer.setAnimationLoop(() => {
     const team = meta[i * ST], kind = meta[i * ST + 1], ok = meta[i * ST + 3];
     if (!ok) continue;
     if (kind === 4 && meta[i * ST + 6] === 100) factories[team]++;
+    if (team === 1 && fogNow[((buf[i * 2 + 1] | 0) * MAP) + (buf[i * 2] | 0)] !== 2) continue; // enemies only drawn while visible
     const x = prev[i * 2] + (buf[i * 2] - prev[i * 2]) * a, z = prev[i * 2 + 1] + (buf[i * 2 + 1] - prev[i * 2 + 1]) * a;
     const dx = buf[i * 2] - prev[i * 2], dz = buf[i * 2 + 1] - prev[i * 2 + 1];
     if (dx || dz) heading[i] = Math.atan2(dx, dz);

@@ -45,12 +45,22 @@ pub struct Entity {
     pub hstate: u8, // harvester: 0 decide, 1 to ore, 2 harvesting, 3 to refinery
 }
 
+#[derive(Clone, Debug)]
+pub struct Proj {
+    pub pos: Vec2,
+    pub target: u32,
+    pub last: Vec2, // last known target position (used when the target dies in flight)
+    pub damage: i32,
+    pub weapon: data::Weapon,
+}
+
 pub struct World {
     pub tick: u32,
     pub rng: Rng,
     pub map: Map,
     pub grid: Grid,
     pub entities: Vec<Entity>,
+    pub projectiles: Vec<Proj>,
     pub ore: Vec<i32>,
     pub credits: [i32; 2],
     pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
@@ -101,6 +111,7 @@ impl World {
             map,
             grid,
             entities,
+            projectiles: Vec::new(),
             ore: vec![0; (W * H) as usize],
             credits: [data::START_CREDITS; 2],
             queues: [Vec::new(), Vec::new()],
@@ -200,8 +211,94 @@ impl World {
                 e.pos = e.pos.add(d.normalized().scale(e.speed));
             }
         }
+        self.separate();
+        self.update_projectiles();
         self.run_production();
         self.tick += 1;
+    }
+
+    /// Moves projectiles toward their targets and applies damage on arrival (index order, deterministic).
+    fn update_projectiles(&mut self) {
+        let mut keep = Vec::with_capacity(self.projectiles.len());
+        let projs = core::mem::take(&mut self.projectiles);
+        for mut p in projs {
+            let tgt = &self.entities[p.target as usize];
+            if tgt.alive {
+                p.last = tgt.pos;
+            }
+            let sp = data::PROJ_SPEED[p.weapon as usize];
+            let d = p.last.sub(p.pos);
+            if d.len() <= sp {
+                let tgt = &mut self.entities[p.target as usize];
+                if tgt.alive {
+                    let dmg = data::damage(p.weapon, p.damage, UNITS[tgt.kind as usize].armor);
+                    tgt.hp -= dmg;
+                    if tgt.hp <= 0 {
+                        tgt.alive = false;
+                    }
+                }
+            } else {
+                p.pos = p.pos.add(d.normalized().scale(sp));
+                keep.push(p);
+            }
+        }
+        self.projectiles = keep;
+    }
+
+    /// Separation steering: overlapping units push each other apart (coarse spatial buckets, index order).
+    fn separate(&mut self) {
+        const CELL: i32 = 4;
+        const BW: i32 = W / CELL;
+        let radius = Fx::ratio(9, 10);
+        let r2 = (radius.0 as i64) * (radius.0 as i64);
+        let mut head = vec![u32::MAX; (BW * BW) as usize];
+        let mut next = vec![u32::MAX; self.entities.len()];
+        for (i, e) in self.entities.iter().enumerate().rev() {
+            if !e.alive || UNITS[e.kind as usize].structure {
+                continue;
+            }
+            let b = ((e.pos.y.to_int() / CELL).clamp(0, BW - 1) * BW + (e.pos.x.to_int() / CELL).clamp(0, BW - 1)) as usize;
+            next[i] = head[b];
+            head[b] = i as u32;
+        }
+        for i in 0..self.entities.len() {
+            if !self.entities[i].alive || UNITS[self.entities[i].kind as usize].structure {
+                continue;
+            }
+            let pi = self.entities[i].pos;
+            let (bx, by) = ((pi.x.to_int() / CELL).clamp(0, BW - 1), (pi.y.to_int() / CELL).clamp(0, BW - 1));
+            let mut push = Vec2::default();
+            for yy in (by - 1).max(0)..=(by + 1).min(BW - 1) {
+                for xx in (bx - 1).max(0)..=(bx + 1).min(BW - 1) {
+                    let mut j = head[(yy * BW + xx) as usize];
+                    while j != u32::MAX {
+                        if j as usize != i {
+                            let mut d = pi.sub(self.entities[j as usize].pos);
+                            if d.x.0 == 0 && d.y.0 == 0 {
+                                // Exactly stacked: split along an axis chosen from the indices, opposite for the pair.
+                                let axis = [(1, 0), (0, 1), (-1, 0), (0, -1)][(i + j as usize) % 4];
+                                let sgn = if i < j as usize { 1 } else { -1 };
+                                d = Vec2::new(Fx(axis.0 * sgn * 4096), Fx(axis.1 * sgn * 4096));
+                            }
+                            let d2 = d.len2_raw();
+                            if d2 < r2 {
+                                let len = d.len();
+                                let overlap = (radius - len) / radius; // 0..1
+                                push = push.add(d.normalized().scale(overlap * Fx::ratio(1, 12)));
+                            }
+                        }
+                        j = next[j as usize];
+                    }
+                }
+            }
+            if push.x.0 != 0 || push.y.0 != 0 {
+                let np = pi.add(push);
+                let (cx, cy) = (np.x.to_int().clamp(0, W - 1), np.y.to_int().clamp(0, H - 1));
+                if !self.grid.blocked[self.grid.idx(cx, cy)] {
+                    self.entities[i].pos = np;
+                }
+            }
+        }
     }
 
     /// Combat for entity `i`. Returns true when it used its turn (fired or chased), false to continue moving.
@@ -235,13 +332,7 @@ impl World {
         let r2 = (def.range.0 as i64) * (def.range.0 as i64);
         if d.len2_raw() <= r2 {
             if me.cd == 0 {
-                let armor = UNITS[self.entities[t as usize].kind as usize].armor;
-                let dmg = data::damage(def.weapon, def.damage, armor);
-                let tgt = &mut self.entities[t as usize];
-                tgt.hp -= dmg;
-                if tgt.hp <= 0 {
-                    tgt.alive = false;
-                }
+                self.projectiles.push(Proj { pos: me.pos, target: t, last: tp, damage: def.damage, weapon: def.weapon });
                 self.entities[i].cd = def.cooldown;
                 self.entities[i].fired_at = t as i32;
             }
@@ -330,6 +421,11 @@ impl World {
         feed(self.credits[0] as u32 as u64);
         feed(self.credits[1] as u32 as u64);
         feed(self.ore.iter().map(|&o| o as i64 as u64).fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b)));
+        feed(self.projectiles.len() as u64);
+        for p in &self.projectiles {
+            feed(p.pos.x.0 as u32 as u64);
+            feed(p.pos.y.0 as u32 as u64);
+        }
         for e in &self.entities {
             feed(e.pos.x.0 as u32 as u64);
             feed(e.pos.y.0 as u32 as u64);
@@ -393,6 +489,24 @@ pub extern "C" fn sim_queue(team: u32) -> i32 {
             None => 0,
         }
     })
+}
+static PROJ: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Projectiles as [x, y, weapon] triples (x,y raw Q16.16); returns pointer, count via sim_proj_count.
+#[no_mangle]
+pub extern "C" fn sim_proj() -> *const i32 {
+    let w = WORLD.lock().unwrap();
+    let mut m = PROJ.lock().unwrap();
+    m.clear();
+    if let Some(w) = w.as_ref() {
+        for p in &w.projectiles {
+            m.extend_from_slice(&[p.pos.x.0, p.pos.y.0, p.weapon as i32]);
+        }
+    }
+    m.as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn sim_proj_count() -> u32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.projectiles.len() as u32)
 }
 static META: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 /// Per entity 6 ints: [team, kind, hp_percent, alive, fired_at(-1 none), cargo]. Pointer valid until next call.
@@ -557,7 +671,55 @@ mod tests {
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(TANK as usize, ROCKETEER as usize));
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(RIFLEMAN as usize, TANK as usize));
     }
-    const GOLDEN: u64 = 15781563179537915643;
+    #[test]
+    fn separation_spreads_stacked_units() {
+        let mut w = World::new(5, 0);
+        for _ in 0..60 {
+            w.entities.push(Entity::spawn(128, 128, 0, 0));
+        }
+        for _ in 0..150 {
+            w.step();
+        }
+        let mut min = i64::MAX;
+        for i in 0..w.entities.len() {
+            for j in i + 1..w.entities.len() {
+                min = min.min(w.entities[i].pos.sub(w.entities[j].pos).len2_raw());
+            }
+        }
+        // closest pair should be at least 0.4 tile apart (0.16 tiles squared in Q32.32)
+        eprintln!("closest pair dist^2 raw {min}");
+        assert!(min > (Fx::ratio(2, 5).0 as i64).pow(2));
+    }
+    #[test]
+    fn projectile_flies_before_hitting() {
+        let mut w = World::new(5, 0);
+        w.entities.push(Entity::spawn(100, 100, 0, data::TANK));
+        w.entities.push(Entity::spawn(106, 100, 1, data::TANK));
+        let hp0 = w.entities[1].hp;
+        let mut fired = false;
+        for _ in 0..40 {
+            w.step();
+            if !fired && !w.projectiles.is_empty() {
+                fired = true;
+                assert_eq!(w.entities[1].hp, hp0, "damage applied instantly");
+            }
+        }
+        assert!(fired && w.entities[1].hp < hp0);
+    }
+    #[test]
+    fn tick_cost_with_big_battle() {
+        let mut w = World::new_battle(7, 150);
+        for id in 0..w.entities.len() as u32 {
+            let x = if w.entities[id as usize].team == 0 { 200 } else { 55 };
+            w.push_command(1, Command::AttackMove { id, x, y: 88 + (id as i32 % 24) * 3 });
+        }
+        let t = std::time::Instant::now();
+        for _ in 0..600 {
+            w.step();
+        }
+        eprintln!("avg tick cost, 300 units: {} us", t.elapsed().as_micros() / 600);
+    }
+    const GOLDEN: u64 = 17199631219143558001;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

@@ -46,6 +46,9 @@ pub const CARGO_CAP: i32 = 100;
 pub const CREDITS_PER_ORE: i32 = 2;
 pub const START_CREDITS: i32 = 1000;
 
+/// Projectile speed in tiles per tick by weapon (Bullet, Shell, AntiArmor).
+pub const PROJ_SPEED: [Fx; 3] = [Fx::ratio(3, 2), Fx::ratio(4, 5), Fx::ratio(3, 5)];
+
 /// Damage percent by weapon (row) against armour (column).
 pub const MATRIX: [[i32; 3]; 3] = [
     [100, 15, 10],  // Bullet

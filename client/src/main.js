@@ -135,21 +135,21 @@ function tapAt(clientX, clientY) {
   if (best >= 0) { selected.has(best) ? selected.delete(best) : selected.add(best); }
   else if (selected.size) orderSelected(Math.round(tx), Math.round(ty));
 }
-// Tracers: short-lived lines for shots fired (render only)
-const MAXT = 400;
-const tpos = new Float32Array(MAXT * 6), tlife = new Float32Array(MAXT);
-const tgeo = new THREE.BufferGeometry();
-tgeo.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
-const tracers = new THREE.LineSegments(tgeo, new THREE.LineBasicMaterial({ color: 0xffe9a8 }));
-tracers.frustumCulled = false; scene.add(tracers);
-let tnext = 0;
-const wp = (i, y) => [buf[i * 2] - OFF, Math.max(height(buf[i * 2], buf[i * 2 + 1]), 0) + y, buf[i * 2 + 1] - OFF];
-function addTracers() {
-  for (let i = 0; i < N; i++) {
-    const t = meta[i * 6 + 4]; if (t < 0) continue;
-    const a = wp(i, 1), b = wp(t, 0.8), k = tnext++ % MAXT;
-    tpos.set([...a, ...b], k * 6); tlife[k] = 0.12;
+// Projectiles come straight from the sim (bullets, shells, rockets): one small instanced mesh
+const PCAP = 1024;
+const pinst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.22, 0.7), new THREE.MeshBasicMaterial(), PCAP);
+pinst.frustumCulled = false; scene.add(pinst);
+const PCOL = [new THREE.Color(0xfff3b0), new THREE.Color(0xffb347), new THREE.Color(0xff6a3d)];
+const pd = new THREE.Object3D();
+function drawProjectiles() {
+  const n = Math.min(sim.sim_proj_count(), PCAP);
+  const v = new Int32Array(sim.memory.buffer, sim.sim_proj(), n * 3);
+  for (let k = 0; k < n; k++) {
+    const x = v[k * 3] / 65536, z = v[k * 3 + 1] / 65536;
+    pd.position.set(x - OFF, Math.max(height(x, z), 0) + 1.2, z - OFF);
+    pd.rotation.y = 0; pd.updateMatrix(); pinst.setMatrixAt(k, pd.matrix); pinst.setColorAt(k, PCOL[v[k * 3 + 2]]);
   }
+  pinst.count = n; pinst.instanceMatrix.needsUpdate = true; if (pinst.instanceColor) pinst.instanceColor.needsUpdate = true;
 }
 // Ore overlay: tint terrain vertex colours where ore remains (refreshed twice a second)
 const baseColors = colors.slice();
@@ -218,7 +218,7 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); aiThink(); sim.sim_step(1); readState(); addTracers(); simAcc -= TICK_MS; }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); aiThink(); sim.sim_step(1); readState(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
   const factories = [0, 0];
   for (let i = 0; i < N; i++) {
@@ -240,8 +240,7 @@ renderer.setAnimationLoop(() => {
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'VICTORY: enemy factory destroyed'; else if (!factories[0]) outcome = 'DEFEAT: your factory was destroyed'; }
   const q = sim.sim_queue(0);
   stats.textContent = `Credits ${sim.sim_credits(0)}   Enemy ${sim.sim_credits(1)}\nQueue ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   Selected ${selected.size}\n${outcome}`;
-  for (let k = 0; k < MAXT; k++) { if (tlife[k] > 0) { tlife[k] -= dt / 1000; if (tlife[k] <= 0) tpos.fill(0, k * 6, k * 6 + 6); } }
-  tgeo.attributes.position.needsUpdate = true;
+  drawProjectiles();
   if (now - oreT > 500) { refreshOre(); oreT = now; }
   updateCam();
   renderer.render(scene, cam);

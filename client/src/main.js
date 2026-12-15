@@ -4,6 +4,7 @@ import * as audio from './audio.js';
 import { showMenu, showSummary } from './menu.js';
 import { createFx } from './fx.js';
 import { GEO, MATERIAL, KIND_COUNT } from './models.js';
+import { createNuke } from './nuke/index.js';
 
 const params = new URLSearchParams(location.search);
 const SAVE_KEY = 'ironveil.save';
@@ -30,7 +31,7 @@ try {
   say(`Determinism: ${r.ok ? 'PASS' : 'FAIL'} hash=${r.hash}`);
 } catch (e) { say('Determinism check error: ' + e.message); }
 
-const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: new URLSearchParams(location.search).has('gl') }); // ?gl forces the WebGL2 fallback
 await renderer.init();
 say('Renderer backend: ' + (renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 fallback'));
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -169,7 +170,7 @@ const langBtn = document.createElement('button'); langBtn.addEventListener('clic
 const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
-const FOOT = { 6: 3, 7: 3, 8: 1, 14: 3 };
+const FOOT = { 6: 3, 7: 3, 8: 1, 9: 3, 10: 3, 14: 3 };
 let placing = null, ghost = null, sellMode = false, rallyMode = false, repairMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);
@@ -224,6 +225,7 @@ function tapAt(clientX, clientY) {
   ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1), cam);
   const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
   const tx = hit.point.x + OFF, ty = hit.point.z + OFF;
+  if (nuke.onTap(tx, ty)) return; // strike targeting
   if (placing !== null) { setGhost(tx, ty); return; }
   if (rallyMode) { sim.sim_command_rally(cmdTick(), 0, Math.round(tx), Math.round(ty)); rallyMode = false; return; }
   if (repairMode) { // toggle repair on the nearest own structure
@@ -336,6 +338,7 @@ function drawMinimap() {
     mmc.fillRect(buf[i * 2] * k - sz / 2, buf[i * 2 + 1] * k - sz / 2, sz, sz);
   }
   mmc.strokeStyle = '#fff'; mmc.lineWidth = 1.5; const vw = dist * 0.9 * k; mmc.strokeRect(target.x * k - vw / 2, target.z * k - vw / 2, vw, vw);
+  nuke.drawMinimap(mmc, k);
 }
 mm.addEventListener('pointerdown', (e) => { const r = mm.getBoundingClientRect(); target.x = (e.clientX - r.left) / r.width * MAP; target.z = (e.clientY - r.top) / r.height * MAP; e.stopPropagation(); });
 // Ore + fog overlay on terrain vertex colours (refreshed twice a second)
@@ -406,6 +409,11 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist *= Math.exp(e.deltaY * 0.001); }, { passive: false });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 say('Drag: pan. Right-drag or shift-drag: rotate. Wheel / pinch: zoom. Tap a unit to select, tap ground to attack-move. Buttons build units.');
+// Strategic strike: visuals, warnings, launch controls (all state comes from the sim). Debug: ?nuke adds a test button, ?nuke=now fires at once.
+const nuke = await createNuke({ renderer, scene, cam, sim, height, OFF, MAP, sunDir: sun.position, lang: () => lang, target, cmdTick, startPlace,
+  bar: document.getElementById('bar'), ents: { count: () => N, meta, buf, ST },
+  setView: (x, z, d, p) => { target.x = x; target.z = z; dist = d; pitch = p; } });
+say('Strike effects quality: ' + nuke.quality.tier + ' (?q=low|med|high)');
 
 let frames = 0, last = performance.now(), start = last, oreT = 0, mmT = 0;
 renderer.setAnimationLoop(() => {
@@ -468,7 +476,7 @@ renderer.setAnimationLoop(() => {
   if (now - oreT > 500) { refreshOre(); oreT = now; }
   if (now - mmT > 250) { drawMinimap(); mmT = now; }
   updateCam();
-  renderer.render(scene, cam);
+  nuke.render(sim.sim_tick() - 1 + a, now); // renders the scene (bloom and camera shake while a strike plays)
   frames++;
   if (now - last >= 5000) {
     fpsLines.push(`t=${Math.round((now - start) / 1000)}s fps=${((frames * 1000) / (now - last)).toFixed(1)} tick ${sim.sim_tick()} entities ${N}`);

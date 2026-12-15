@@ -60,6 +60,16 @@ function build(kind, f) {
     case 7: // barracks
       if (mer) { k.box(2.8, 1.1, 2.4, 0, 0.55, 0, p.hull).box(2.9, 0.2, 2.5, 0, 1.2, 0, p.trim).box(0.8, 0.8, 0.3, 0, 0.4, 1.25, p.dark).cyl(0.05, 0.05, 1.6, 1.2, 2.0, 1.0, p.trim).box(0.5, 0.3, 0.05, 1.45, 2.6, 1.0, p.accent); }
       else { k.box(2.8, 1.3, 2.4, 0, 0.65, 0, p.hull).box(2.9, 0.25, 2.5, 0, 1.4, 0, p.trim, 0).box(0.9, 0.9, 0.3, 0, 0.45, 1.25, p.dark).box(0.6, 0.4, 0.6, -1.0, 1.7, -0.7, p.dark).cyl(0.05, 0.05, 1.5, 1.2, 2.0, 1.0, p.dark).box(0.5, 0.3, 0.05, 1.45, 2.6, 1.0, p.accent); } break;
+    case 9: // missile silo: armoured pad, raised collar around the launch well (doors are animated in nuke/index.js), control bunker, vents
+      k.box(3.0, 0.5, 3.0, 0, 0.25, 0, p.dark).box(2.3, 0.35, 2.3, 0, 0.6, 0, p.hull).box(1.9, 0.06, 1.9, 0, 0.79, 0, 0x101112)
+       .box(0.7, 0.9, 0.9, 1.15, 0.75, 1.05, p.trim).box(0.5, 0.25, 0.5, -1.15, 0.62, -1.15, p.trim).cyl(0.12, 0.12, 0.7, -1.2, 1.0, 1.2, p.dark)
+       .box(0.08, 0.06, 2.3, -1.18, 0.8, 0, p.accent).box(0.08, 0.06, 2.3, 1.18, 0.8, 0, p.accent).box(0.15, 0.8, 0.15, 1.2, 0.9, -1.2, p.dark);
+      break;
+    case 10: // interceptor site: pad, tilted launcher with four tubes, radar mast
+      k.box(2.8, 0.35, 2.8, 0, 0.17, 0, p.dark).box(1.4, 0.45, 1.4, -0.2, 0.55, 0.3, p.hull);
+      for (let i = 0; i < 4; i++) k.cyl(0.17, 0.17, 1.6, -0.55 + (i % 2) * 0.4, 1.25 + Math.floor(i / 2) * 0.32, 0.3, p.trim, -0.95, 0, 10);
+      k.cyl(0.06, 0.08, 1.6, 0.95, 1.1, -0.9, p.dark).cyl(0.45, 0.05, 0.12, 0.95, 1.95, -0.9, p.hull, 1.1, 0, 14).box(0.6, 0.1, 0.2, -0.2, 0.83, 1.05, p.accent);
+      break;
     case 11: // scout buggy
       if (mer) k.box(1.0, 0.3, 1.8, 0, 0.45, 0, p.hull).box(0.7, 0.25, 0.8, 0, 0.7, -0.2, p.glass).cyl(0.04, 0.04, 0.9, 0.3, 1.0, -0.6, p.trim).box(0.8, 0.08, 0.3, 0, 0.62, 0.7, p.accent);
       else k.box(1.1, 0.3, 1.9, 0, 0.45, 0, p.hull).box(1.0, 0.05, 0.9, 0, 0.9, -0.2, p.dark).cyl(0.04, 0.04, 0.5, 0.45, 0.65, -0.2, p.dark).cyl(0.04, 0.04, 0.5, -0.45, 0.65, -0.2, p.dark).cyl(0.05, 0.05, 0.9, 0, 0.8, 0.5, p.trim, Math.PI / 2).box(0.5, 0.08, 0.3, 0, 0.64, -0.8, p.accent);

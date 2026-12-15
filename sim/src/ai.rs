@@ -1,7 +1,7 @@
 //! Deterministic skirmish AI. It runs inside the simulation, uses only world state and issues ordinary
 //! commands scheduled for the next tick, exactly like a human player would. No cheating: no resource bonus.
 use super::*;
-use data::{AIRFIELD, BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
+use data::{AIRFIELD, BARRACKS, REFINERY, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
 
 /// Difficulty: 0 easy, 1 normal, 2 hard.
 const THINK_TICKS: [u32; 3] = [45, 30, 15];
@@ -65,6 +65,8 @@ impl World {
                     Some(BARRACKS)
                 } else if self.count(team, TURRET) < MAX_TURRETS[lv] {
                     Some(TURRET)
+                } else if lv >= 1 && self.count(team, REFINERY) < 2 && self.count(team, HARVESTER) >= 2 && self.count(team, BARRACKS) >= 1 && credits >= 1500 {
+                    Some(REFINERY)
                 } else if lv >= 1 && self.count(team, TECH_LAB) == 0 && credits >= 1200 {
                     Some(TECH_LAB)
                 } else if lv >= 2 && self.has_structure(team, TECH_LAB) && self.count(team, AIRFIELD) == 0 && credits >= 1200 {
@@ -248,5 +250,46 @@ mod tests {
         let air = w.entities.iter().filter(|e| e.team == 1 && UNITS[e.kind as usize].air).count();
         eprintln!("hard AI after 10 min: airfields {af}, air units ever built {air}");
         assert!(af >= 1, "hard AI never built an airfield");
+    }
+
+    /// Cost-matched skirmishes between roster groups (run with `-- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn roster_matchups() {
+        use data::*;
+        let fight = |a: u8, an: usize, b: u8, bn: usize| {
+            let mut w = World::new(11, 0);
+            for k in 0..an { w.entities.push(Entity::spawn(100, 100 + k as i32 * 2, 0, a)); }
+            for k in 0..bn { w.entities.push(Entity::spawn(112, 100 + k as i32 * 2, 1, b)); }
+            for t in 0..1800 {
+                w.step();
+                if t % 4 == 0 {
+                    for e in w.entities.iter().filter(|e| e.alive && e.team == 0) { let _ = e; }
+                }
+            }
+            let left = |t: u8| w.entities.iter().filter(|e| e.alive && e.team == t).count();
+            (left(0), left(1))
+        };
+        eprintln!("6 gunships vs 9 tanks (6000 vs 6300): {:?}", fight(GUNSHIP, 6, TANK, 9));
+        eprintln!("6 gunships vs 10 flak tanks (6000 vs 6000): {:?}", fight(GUNSHIP, 6, FLAK, 10));
+        eprintln!("6 gunships vs 12 rifle (6000 vs 1200 x5 = 6000): {:?}", fight(GUNSHIP, 6, RIFLEMAN, 60));
+        eprintln!("5 strikers vs 5 turrets+flak? strikers vs 15 tanks (6000 vs 10500): {:?}", fight(STRIKER, 5, TANK, 15));
+        eprintln!("5 strikers vs 10 flak (6000 vs 6000): {:?}", fight(STRIKER, 5, FLAK, 10));
+        eprintln!("10 flak vs 9 tanks (6000 vs 6300): {:?}", fight(FLAK, 10, TANK, 9));
+    }
+
+    #[test]
+    fn second_refinery_can_be_built() {
+        let mut w = World::new_skirmish(5);
+        w.credits[0] = 9000;
+        // power plant first (prerequisite), then the refinery
+        for kind in [POWER_PLANT, REFINERY] {
+            let (x, y) = w.ai_find_spot(0, kind).expect("spot");
+            w.push_command(w.tick + 1, Command::Build { team: 0, kind, x, y });
+            for _ in 0..400 {
+                w.step();
+            }
+        }
+        assert_eq!(w.entities.iter().filter(|e| e.alive && e.team == 0 && e.kind == REFINERY && e.build == 0).count(), 2);
     }
 }

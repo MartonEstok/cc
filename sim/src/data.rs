@@ -68,7 +68,7 @@ pub const UNITS: [UnitDef; 21] = [
     UnitDef { aa: 1, ..unit("rifleman", 100, Fx::ratio(1, 5), 5, 10, 8, 8, Weapon::Bullet, Armor::Infantry, 100, 90, BARRACKS) },
     UnitDef { aa: 1, ..unit("rocketeer", 80, Fx::ratio(9, 50), 7, 10, 40, 30, Weapon::AntiArmor, Armor::Infantry, 200, 150, BARRACKS) },
     unit("tank", 400, Fx::ratio(1, 4), 8, 11, 30, 20, Weapon::Shell, Armor::Vehicle, 700, 300, FACTORY),
-    building("refinery", 1000, 1500, 0, 3, -30, NONE, false),
+    building("refinery", 1000, 1500, 300, 3, -30, POWER_PLANT, true),
     building("factory", 1200, 2000, 0, 3, -30, NONE, false),
     UnitDef { speed: Fx::ratio(3, 20), vision: Fx::from_int(8), ..unit("harvester", 300, Fx::ZERO, 0, 8, 0, 0, Weapon::Bullet, Armor::Vehicle, 800, 300, FACTORY) },
     building("power plant", 600, 600, 240, 3, 100, FACTORY, true),
@@ -86,7 +86,7 @@ pub const UNITS: [UnitDef; 21] = [
     // Air roster (ids 17..20): airfield, gunship (helicopter), striker (bomber jet), flak tank.
     building("airfield", 900, 1200, 320, 3, -40, TECH_LAB, true),
     UnitDef { air: true, aa: 0, armor: Armor::Air, ..unit("gunship", 250, Fx::ratio(11, 50), 6, 12, 34, 20, Weapon::AntiArmor, Armor::Air, 1000, 360, AIRFIELD) },
-    UnitDef { air: true, aa: 0, armor: Armor::Air, ..unit("striker", 180, Fx::ratio(3, 5), 2, 14, 110, 80, Weapon::Shell, Armor::Air, 1200, 420, AIRFIELD) },
+    UnitDef { air: true, aa: 0, armor: Armor::Air, ..unit("striker", 180, Fx::ratio(3, 5), 2, 14, 110, 100, Weapon::Shell, Armor::Air, 1200, 420, AIRFIELD) },
     UnitDef { aa: 2, requires: BARRACKS, ..unit("flak tank", 300, Fx::ratio(1, 5), 10, 12, 20, 8, Weapon::Flak, Armor::Vehicle, 600, 260, FACTORY) },
 ];
 

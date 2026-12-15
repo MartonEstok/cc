@@ -136,13 +136,13 @@ const btns = document.getElementById('btns'), stats = document.getElementById('s
   t.addEventListener('click', () => { bar.classList.toggle('min'); t.textContent = bar.classList.contains('min') ? '▴' : '▾'; }); }
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { tUnits: 'Units', tBuild: 'Build', tOrders: 'Orders', tMore: 'More', airfield: 'Airfield', gunship: 'Gunship', striker: 'Striker', flak: 'Flak tank', save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { tUnits: 'Egységek', tBuild: 'Építés', tOrders: 'Parancsok', tMore: 'Egyebek', airfield: 'Repülőtér', gunship: 'Harci helikopter', striker: 'Csapásmérő', flak: 'Légvédelmi tank', save: 'Mentés', saved: 'Mentve', rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { refinery: 'Refinery', tUnits: 'Units', tBuild: 'Build', tOrders: 'Orders', tMore: 'More', airfield: 'Airfield', gunship: 'Gunship', striker: 'Striker', flak: 'Flak tank', save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { refinery: 'Finomító', tUnits: 'Egységek', tBuild: 'Építés', tOrders: 'Parancsok', tMore: 'Egyebek', airfield: 'Repülőtér', gunship: 'Harci helikopter', striker: 'Csapásmérő', flak: 'Légvédelmi tank', save: 'Mentés', saved: 'Mentve', rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
 const btnDefs = [];
-const REQ = { rifleman: [7], rocketeer: [7], tank: [4], scout: [4], artillery: [4, 14], heavy: [4, 14], harvester: [4], barracks: [6], power: [4], turret: [7], techlab: [7], airfield: [14], gunship: [17], striker: [17], flak: [7] }; // required structure kind per button
+const REQ = { rifleman: [7], rocketeer: [7], tank: [4], scout: [4], artillery: [4, 14], heavy: [4, 14], harvester: [4], barracks: [6], power: [4], turret: [7], techlab: [7], airfield: [14], refinery: [6], gunship: [17], striker: [17], flak: [7] }; // required structure kind per button
 function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', () => { audio.initAudio(); audio.click(); fn(); }); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
 function relabel() { for (const d of btnDefs) d.b.textContent = tr(d.key) + (d.cost ? ' ' + d.cost : ''); document.documentElement.lang = lang; }
 addBtn('rifleman', 100, () => sim.sim_command_produce(cmdTick(), 0, 0));
@@ -160,6 +160,7 @@ addBtn('power', 600, () => startPlace(6));
 addBtn('turret', 400, () => startPlace(8));
 addBtn('techlab', 900, () => startPlace(14));
 addBtn('airfield', 1200, () => startPlace(17));
+addBtn('refinery', 1500, () => startPlace(3));
 addBtn('sell', 0, () => { sellMode = !sellMode; repairMode = false; placing = null; });
 addBtn('repair', 0, () => { repairMode = !repairMode; sellMode = false; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
@@ -176,7 +177,7 @@ function boxBtnState() { const d = btnDefs.find((x) => x.key === 'box'); d.b.sty
 const langBtn = document.createElement('button'); langBtn.addEventListener('click', () => { lang = lang === 'hu' ? 'en' : 'hu'; localStorage.setItem('ironveil.lang', lang); relabel(); relabelConfirm(); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU'; }); btns.appendChild(langBtn); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU';
 const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
 // Command bar tabs: Units / Build / Orders / More (keeps the bar small on an iPad)
-const TAB_OF = { rifleman: 0, rocketeer: 0, tank: 0, scout: 0, artillery: 0, heavy: 0, flak: 0, gunship: 0, striker: 0, harvester: 0, barracks: 1, power: 1, turret: 1, techlab: 1, airfield: 1, sell: 1, repair: 1, army: 2, clear: 2, hold: 2, aggr: 2, rally: 2, box: 2 };
+const TAB_OF = { rifleman: 0, rocketeer: 0, tank: 0, scout: 0, artillery: 0, heavy: 0, flak: 0, gunship: 0, striker: 0, harvester: 0, barracks: 1, power: 1, turret: 1, techlab: 1, airfield: 1, refinery: 1, sell: 1, repair: 1, army: 2, clear: 2, hold: 2, aggr: 2, rally: 2, box: 2 };
 const tabEls = [], tabKeys = ['tUnits', 'tBuild', 'tOrders', 'tMore'];
 let curTab = 0;
 const tabRow = document.createElement('div'); tabRow.style.cssText = 'display:flex;gap:6px;padding-right:44px';
@@ -187,7 +188,7 @@ btns.parentNode.insertBefore(tabRow, btns);
 const relabelTabs = () => tabKeys.forEach((k, i) => { tabEls[i].textContent = tr(k); });
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
-const FOOT = { 6: 3, 7: 3, 8: 1, 9: 3, 10: 3, 14: 3, 16: 3, 17: 3 };
+const FOOT = { 3: 3, 6: 3, 7: 3, 8: 1, 9: 3, 10: 3, 14: 3, 16: 3, 17: 3 };
 let placing = null, ghost = null, sellMode = false, rallyMode = false, repairMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);

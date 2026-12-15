@@ -110,7 +110,7 @@ readState(); prev.set(buf);
 // One instanced mesh per (faction, kind): faction look is baked into the geometry (see models.js)
 const KCAP = Array.from({ length: KIND_COUNT }, (_, k) => [200, 200, 200, 30, 30, 60, 40, 30, 40, 10, 10, 200, 100, 100, 20][k] ?? 20);
 const bucket = [0, 1].map((f) => GEO[f].map((g, k) => { const m = new THREE.InstancedMesh(g, MATERIAL(), KCAP[k]); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; }));
-const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10 || k === 17;
+const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10 || k === 16 || k === 17;
 const AIR_ALT = (k) => (k === 18 ? 5 : k === 19 ? 8 : 0); // flyers are drawn above the ground
 const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester', 'Power plant', 'Barracks', 'Turret'];
 const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.55, 0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), 300);

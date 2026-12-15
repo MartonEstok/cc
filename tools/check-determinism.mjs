@@ -21,6 +21,7 @@ console.log('OK: Wasm (V8) matches native Rust hash');
   s.sim_init_skirmish(Number(seed & 0xffffffffn), Number(seed >> 32n));
   for (const [, team, level] of get('ai')) s.sim_set_ai(+team, +level);
   for (const [, t, team, x, y, prep, flight] of get('strike')) s.sim_command_debug_strike(+t, +team, +x, +y, +prep, +flight);
+  for (const [, t, team, x, y, prep, flight] of get('carpet')) s.sim_command_debug_carpet(+t, +team, +x, +y, +prep, +flight);
   const want = new Map(get('hash').map(([, t, hex]) => [+t, BigInt('0x' + hex)]));
   const ticks = +get('ticks')[0][1];
   let bad = 0;

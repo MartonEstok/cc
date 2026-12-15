@@ -1,12 +1,18 @@
 //! Deterministic skirmish AI. It runs inside the simulation, uses only world state and issues ordinary
 //! commands scheduled for the next tick, exactly like a human player would. No cheating: no resource bonus.
 use super::*;
-use data::{BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TURRET};
+use data::{BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
 
 /// Difficulty: 0 easy, 1 normal, 2 hard.
 const THINK_TICKS: [u32; 3] = [45, 30, 15];
 const WAVE_SIZE: [usize; 3] = [14, 10, 8];
 const MAX_TURRETS: [usize; 3] = [0, 2, 4];
+
+/// Mobile units that can fight (everything except structures and harvesters).
+fn is_army(kind: u8) -> bool {
+    let d = &UNITS[kind as usize];
+    !d.structure && d.damage > 0
+}
 
 impl World {
     pub fn set_ai(&mut self, team: u8, level: u8) {
@@ -57,6 +63,8 @@ impl World {
                     Some(BARRACKS)
                 } else if self.count(team, TURRET) < MAX_TURRETS[lv] {
                     Some(TURRET)
+                } else if lv >= 1 && self.count(team, TECH_LAB) == 0 && credits >= 1500 {
+                    Some(TECH_LAB)
                 } else {
                     None
                 };
@@ -74,8 +82,9 @@ impl World {
                 let kind = if self.count(team, HARVESTER) + self.queues[team as usize].iter().filter(|q| q.0 == HARVESTER).count() < 2 {
                     HARVESTER
                 } else {
-                    let seq: [u8; 5] = [0, 1, 2, 2, 1];
-                    let k = seq[(self.ai_cycle[team as usize] % 5) as usize];
+                    let tech = self.has_structure(team, TECH_LAB);
+                    let seq: [u8; 7] = if tech { [0, 1, 2, data::ARTILLERY, data::HEAVY_TANK, 2, 1] } else { [0, 1, 2, 2, 1, 0, 2] };
+                    let k = seq[(self.ai_cycle[team as usize] % 7) as usize];
                     self.ai_cycle[team as usize] += 1;
                     if k < 2 && !self.has_structure(team, BARRACKS) { 2 } else { k }
                 };
@@ -86,7 +95,7 @@ impl World {
             let army: Vec<u32> = (0..self.entities.len() as u32)
                 .filter(|&i| {
                     let e = &self.entities[i as usize];
-                    e.alive && e.team == team && e.kind <= data::TANK && e.goal.is_none() && e.target.is_none()
+                    e.alive && e.team == team && is_army(e.kind) && e.goal.is_none() && e.target.is_none()
                 })
                 .collect();
             if army.len() >= WAVE_SIZE[lv] {

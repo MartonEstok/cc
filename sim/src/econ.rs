@@ -272,7 +272,7 @@ impl World {
             return;
         }
         let d = &UNITS[kind as usize];
-        if !self.has_structure(team, d.produced_at) {
+        if !self.has_structure(team, d.produced_at) || (d.requires != NONE && !self.has_structure(team, d.requires)) {
             return;
         }
         if self.queues[team as usize].len() < 8 {
@@ -468,5 +468,39 @@ mod tests {
         let ff = w.grid.flow_field(fx + 3, fy + 4);
         let h = w.entities.iter().find(|e| e.kind == HARVESTER && e.team == 0).unwrap();
         assert!(ff.dist[w.grid.idx(h.pos.x.to_int(), h.pos.y.to_int())] != u32::MAX);
+    }
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    #[test]
+    fn tech_lab_unlocks_heavy_units() {
+        let mut w = World::new_skirmish(1234);
+        w.credits[0] = 9000;
+        let n = w.entities.len();
+        w.push_command(0, Command::Produce { team: 0, kind: data::HEAVY_TANK });
+        for _ in 0..600 {
+            w.step();
+        }
+        assert_eq!(w.entities.len(), n, "heavy tank built without tech lab");
+        // Barracks, then tech lab.
+        let f = w.entities.iter().find(|e| e.kind == FACTORY && e.team == 0).unwrap();
+        let (fx, fy) = (f.pos.x.to_int(), f.pos.y.to_int());
+        let spot = |w: &World, kind| (-14..=14).flat_map(|dx| (-14..=14).map(move |dy| (dx, dy))).map(|(dx, dy)| (fx + dx, fy + dy)).find(|&(x, y)| w.can_place(0, kind, x, y)).unwrap();
+        for kind in [data::BARRACKS, data::TECH_LAB] {
+            let (x, y) = spot(&w, kind);
+            w.push_command(w.tick, Command::Build { team: 0, kind, x, y });
+            for _ in 0..UNITS[kind as usize].build_ticks + 5 {
+                w.step();
+            }
+            assert!(w.has_structure(0, kind), "{} not built", UNITS[kind as usize].name);
+        }
+        let n = w.entities.len();
+        w.push_command(w.tick, Command::Produce { team: 0, kind: data::HEAVY_TANK });
+        for _ in 0..1200 { // low power (barracks + tech lab drain) halves production speed
+            w.step();
+        }
+        assert!(w.entities.len() > n, "heavy tank not built with tech lab");
     }
 }

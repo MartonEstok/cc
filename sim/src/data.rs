@@ -50,7 +50,12 @@ const fn building(name: &'static str, hp: i32, cost: i32, build_ticks: u32, foot
     UnitDef { name, hp, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost, build_ticks, producible: false, structure: true, buildable, footprint, power, requires, produced_at: NONE }
 }
 
-pub const UNITS: [UnitDef; 11] = [
+pub const SCOUT: u8 = 11;
+pub const ARTILLERY: u8 = 12;
+pub const HEAVY_TANK: u8 = 13;
+pub const TECH_LAB: u8 = 14;
+
+pub const UNITS: [UnitDef; 15] = [
     unit("rifleman", 100, Fx::ratio(1, 5), 5, 10, 8, 8, Weapon::Bullet, Armor::Infantry, 100, 90, BARRACKS),
     unit("rocketeer", 80, Fx::ratio(9, 50), 7, 10, 40, 30, Weapon::AntiArmor, Armor::Infantry, 200, 150, BARRACKS),
     unit("tank", 400, Fx::ratio(1, 4), 8, 11, 30, 20, Weapon::Shell, Armor::Vehicle, 700, 300, FACTORY),
@@ -62,6 +67,11 @@ pub const UNITS: [UnitDef; 11] = [
     UnitDef { range: Fx::from_int(8), vision: Fx::from_int(10), damage: 20, cooldown: 15, weapon: Weapon::Shell, ..building("turret", 500, 400, 150, 1, -10, BARRACKS, true) },
     building("missile silo", 1500, 5000, 900, 3, -60, FACTORY, true),
     building("interceptor site", 700, 1500, 450, 3, -40, BARRACKS, true),
+    // Roster additions (ids 11..14)
+    unit("scout", 120, Fx::ratio(7, 20), 5, 14, 6, 6, Weapon::Bullet, Armor::Vehicle, 250, 120, FACTORY),
+    UnitDef { requires: TECH_LAB, ..unit("artillery", 150, Fx::ratio(3, 25), 14, 9, 50, 45, Weapon::Shell, Armor::Vehicle, 900, 360, FACTORY) },
+    UnitDef { requires: TECH_LAB, ..unit("heavy tank", 900, Fx::ratio(17, 100), 9, 11, 55, 25, Weapon::Shell, Armor::Vehicle, 1400, 480, FACTORY) },
+    building("tech lab", 700, 900, 280, 3, -40, BARRACKS, true),
 ];
 
 /// Harvesting numbers: ore per tick taken, cargo capacity, credits per ore unit.

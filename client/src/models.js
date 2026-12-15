@@ -60,6 +60,23 @@ function build(kind, f) {
     case 7: // barracks
       if (mer) { k.box(2.8, 1.1, 2.4, 0, 0.55, 0, p.hull).box(2.9, 0.2, 2.5, 0, 1.2, 0, p.trim).box(0.8, 0.8, 0.3, 0, 0.4, 1.25, p.dark).cyl(0.05, 0.05, 1.6, 1.2, 2.0, 1.0, p.trim).box(0.5, 0.3, 0.05, 1.45, 2.6, 1.0, p.accent); }
       else { k.box(2.8, 1.3, 2.4, 0, 0.65, 0, p.hull).box(2.9, 0.25, 2.5, 0, 1.4, 0, p.trim, 0).box(0.9, 0.9, 0.3, 0, 0.45, 1.25, p.dark).box(0.6, 0.4, 0.6, -1.0, 1.7, -0.7, p.dark).cyl(0.05, 0.05, 1.5, 1.2, 2.0, 1.0, p.dark).box(0.5, 0.3, 0.05, 1.45, 2.6, 1.0, p.accent); } break;
+    case 11: // scout buggy
+      if (mer) k.box(1.0, 0.3, 1.8, 0, 0.45, 0, p.hull).box(0.7, 0.25, 0.8, 0, 0.7, -0.2, p.glass).cyl(0.04, 0.04, 0.9, 0.3, 1.0, -0.6, p.trim).box(0.8, 0.08, 0.3, 0, 0.62, 0.7, p.accent);
+      else k.box(1.1, 0.3, 1.9, 0, 0.45, 0, p.hull).box(1.0, 0.05, 0.9, 0, 0.9, -0.2, p.dark).cyl(0.04, 0.04, 0.5, 0.45, 0.65, -0.2, p.dark).cyl(0.04, 0.04, 0.5, -0.45, 0.65, -0.2, p.dark).cyl(0.05, 0.05, 0.9, 0, 0.8, 0.5, p.trim, Math.PI / 2).box(0.5, 0.08, 0.3, 0, 0.64, -0.8, p.accent);
+      for (const [x, z] of [[-0.6, 0.65], [0.6, 0.65], [-0.6, -0.65], [0.6, -0.65]]) k.cyl(0.28, 0.28, 0.22, x, 0.28, z, p.dark, 0, Math.PI / 2, 12);
+      break;
+    case 12: // artillery
+      if (mer) k.box(1.4, 0.35, 2.6, 0, 0.45, 0, p.hull).box(1.0, 0.3, 1.0, 0, 0.8, -0.4, p.trim).cyl(0.07, 0.09, 2.8, 0, 1.4, 0.6, p.dark, Math.PI / 2 - 0.5).box(0.35, 0.5, 2.8, -0.85, 0.3, 0, p.dark).box(0.35, 0.5, 2.8, 0.85, 0.3, 0, p.dark).box(0.8, 0.08, 0.4, 0, 1.0, -1.0, p.accent);
+      else k.box(1.7, 0.5, 2.6, 0, 0.55, 0, p.hull).box(1.2, 0.5, 1.2, 0, 1.0, -0.4, p.hull).cyl(0.14, 0.17, 2.4, 0, 1.4, 0.7, p.dark, Math.PI / 2 - 0.55).box(0.4, 0.7, 2.7, -1.0, 0.4, 0, p.dark).box(0.4, 0.7, 2.7, 1.0, 0.4, 0, p.dark).box(0.9, 0.1, 0.3, 0, 1.3, -1.1, p.accent).cyl(0.08, 0.08, 0.6, 0.5, 1.5, -0.9, p.trim);
+      break;
+    case 13: // heavy tank
+      if (mer) k.box(1.8, 0.45, 2.8, 0, 0.5, 0, p.hull).box(1.4, 0.3, 1.7, 0, 0.92, -0.1, p.trim).box(0.9, 0.35, 1.1, 0, 1.25, -0.1, p.hull).cyl(0.07, 0.07, 2.0, -0.28, 1.25, 1.2, p.dark, Math.PI / 2).cyl(0.07, 0.07, 2.0, 0.28, 1.25, 1.2, p.dark, Math.PI / 2).box(0.4, 0.55, 3.0, -1.1, 0.3, 0, p.dark).box(0.4, 0.55, 3.0, 1.1, 0.3, 0, p.dark).box(1.1, 0.1, 0.5, 0, 1.5, -0.6, p.accent);
+      else k.box(2.1, 0.75, 2.8, 0, 0.7, 0, p.hull).box(1.6, 0.6, 1.5, 0, 1.35, -0.1, p.hull).cyl(0.14, 0.17, 2.3, 0, 1.4, 1.4, p.dark, Math.PI / 2).box(0.5, 0.9, 3.0, -1.2, 0.5, 0, p.dark).box(0.5, 0.9, 3.0, 1.2, 0.5, 0, p.dark).box(1.2, 0.12, 0.4, 0, 1.0, -1.35, p.trim).box(0.6, 0.12, 0.6, 0.5, 1.72, -0.5, p.accent).cyl(0.08, 0.08, 0.6, -0.6, 1.9, -0.8, p.dark);
+      break;
+    case 14: // tech lab
+      if (mer) k.box(2.6, 1.0, 2.6, 0, 0.5, 0, p.hull).cyl(0.9, 0.9, 0.12, 0, 1.55, 0, p.trim, 0.45, 0, 16).cyl(0.05, 0.05, 1.0, 0, 1.2, 0, p.dark).sph(0.2, 0, 1.75, 0, p.accent).box(1.2, 0.8, 0.3, 0, 0.4, 1.35, p.dark);
+      else k.box(2.7, 1.2, 2.7, 0, 0.6, 0, p.hull).cyl(0.4, 0.4, 1.8, -0.8, 1.8, -0.6, p.trim, 0, 0, 10).cyl(0.22, 0.25, 2.4, 0.9, 2.2, -0.9, p.dark).box(1.3, 0.8, 0.3, 0, 0.4, 1.4, p.dark).box(0.9, 0.12, 0.9, 0.5, 1.3, 0.6, p.accent);
+      break;
     default: // 8 turret
       if (mer) k.cyl(0.4, 0.5, 0.4, 0, 0.2, 0, p.dark).box(0.6, 0.5, 0.7, 0, 0.65, 0, p.hull).cyl(0.05, 0.05, 1.0, -0.12, 0.7, 0.7, p.trim, Math.PI / 2).cyl(0.05, 0.05, 1.0, 0.12, 0.7, 0.7, p.trim, Math.PI / 2).box(0.5, 0.08, 0.2, 0, 0.95, -0.2, p.accent);
       else k.box(1.0, 0.5, 1.0, 0, 0.25, 0, p.dark).cyl(0.35, 0.4, 0.5, 0, 0.75, 0, p.hull, 0, 0, 8).cyl(0.09, 0.11, 1.2, 0, 0.8, 0.8, p.trim, Math.PI / 2).box(0.5, 0.08, 0.2, 0, 1.05, -0.2, p.accent);
@@ -67,5 +84,6 @@ function build(kind, f) {
   return k.geometry();
 }
 
-export const GEO = [0, 1].map((f) => Array.from({ length: 9 }, (_, kind) => build(kind, f)));
+export const KIND_COUNT = 15; // keep equal to the number of entries in sim data.rs UNITS
+export const GEO = [0, 1].map((f) => Array.from({ length: KIND_COUNT }, (_, kind) => build(kind, f)));
 export const MATERIAL = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 });

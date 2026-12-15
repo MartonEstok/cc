@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { determinismCheck, loadSim } from './sim.js';
 import * as audio from './audio.js';
-import { GEO, MATERIAL } from './models.js';
+import { GEO, MATERIAL, KIND_COUNT } from './models.js';
 
 const hud = document.getElementById('hud');
 const head = [];
@@ -90,9 +90,9 @@ function readState() {
 }
 readState(); prev.set(buf);
 // One instanced mesh per (faction, kind): faction look is baked into the geometry (see models.js)
-const KCAP = [200, 200, 200, 30, 30, 60, 40, 30, 40];
+const KCAP = Array.from({ length: KIND_COUNT }, (_, k) => [200, 200, 200, 30, 30, 60, 40, 30, 40, 10, 10, 200, 100, 100, 20][k] ?? 20);
 const bucket = [0, 1].map((f) => GEO[f].map((g, k) => { const m = new THREE.InstancedMesh(g, MATERIAL(), KCAP[k]); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; }));
-const IS_STRUCT = (k) => k >= 3 && k !== 5;
+const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10;
 const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester', 'Power plant', 'Barracks', 'Turret'];
 const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.55, 0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), 300);
 ring.frustumCulled = false; ring.renderOrder = 5; ring.count = 0; scene.add(ring);
@@ -103,7 +103,7 @@ const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
 const cmdTick = () => sim.sim_tick() + 1;
-const isArmy = (i) => meta[i * ST + 1] <= 2 && meta[i * ST + 3];
+const isArmy = (i) => (meta[i * ST + 1] <= 2 || (meta[i * ST + 1] >= 11 && meta[i * ST + 1] <= 13)) && meta[i * ST + 3];
 
 const AI_LEVEL = 1;
 sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the teal base
@@ -111,22 +111,26 @@ sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the tea
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
 const btnDefs = [];
-const REQ = { rifleman: 7, rocketeer: 7, tank: 4, harvester: 4, barracks: 6, power: 4, turret: 7 }; // required structure kind per button
+const REQ = { rifleman: [7], rocketeer: [7], tank: [4], scout: [4], artillery: [4, 14], heavy: [4, 14], harvester: [4], barracks: [6], power: [4], turret: [7], techlab: [7] }; // required structure kind per button
 function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', () => { audio.initAudio(); audio.click(); fn(); }); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
 function relabel() { for (const d of btnDefs) d.b.textContent = tr(d.key) + (d.cost ? ' ' + d.cost : ''); document.documentElement.lang = lang; }
 addBtn('rifleman', 100, () => sim.sim_command_produce(cmdTick(), 0, 0));
 addBtn('rocketeer', 200, () => sim.sim_command_produce(cmdTick(), 0, 1));
 addBtn('tank', 700, () => sim.sim_command_produce(cmdTick(), 0, 2));
+addBtn('scout', 250, () => sim.sim_command_produce(cmdTick(), 0, 11));
+addBtn('artillery', 900, () => sim.sim_command_produce(cmdTick(), 0, 12));
+addBtn('heavy', 1400, () => sim.sim_command_produce(cmdTick(), 0, 13));
 addBtn('harvester', 800, () => sim.sim_command_produce(cmdTick(), 0, 5));
 addBtn('barracks', 500, () => startPlace(7));
 addBtn('power', 600, () => startPlace(6));
 addBtn('turret', 400, () => startPlace(8));
+addBtn('techlab', 900, () => startPlace(14));
 addBtn('sell', 0, () => { sellMode = !sellMode; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
 addBtn('clear', 0, () => selected.clear());
@@ -139,7 +143,7 @@ const langBtn = document.createElement('button'); langBtn.addEventListener('clic
 const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
-const FOOT = { 6: 3, 7: 3, 8: 1 };
+const FOOT = { 6: 3, 7: 3, 8: 1, 14: 3 };
 let placing = null, ghost = null, sellMode = false, rallyMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);
@@ -335,7 +339,7 @@ renderer.setAnimationLoop(() => {
   const a = simAcc / TICK_MS;
   const fogNow = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   const factories = [0, 0];
-  const cnt = [new Int32Array(9), new Int32Array(9)];
+  const cnt = [new Int32Array(KIND_COUNT), new Int32Array(KIND_COUNT)];
   let rings = 0;
   for (let i = 0; i < N; i++) {
     const team = meta[i * ST], kind = meta[i * ST + 1], ok = meta[i * ST + 3];
@@ -358,10 +362,10 @@ renderer.setAnimationLoop(() => {
       dummy.scale.set(r, 1, r); dummy.position.y = gy + 0.08; dummy.rotation.y = 0; dummy.updateMatrix(); ring.setMatrixAt(rings++, dummy.matrix);
     }
   }
-  for (let t = 0; t < 2; t++) for (let k = 0; k < 9; k++) { const m = bucket[t][k]; m.count = Math.min(cnt[t][k], KCAP[k]); m.instanceMatrix.needsUpdate = true; }
+  for (let t = 0; t < 2; t++) for (let k = 0; k < KIND_COUNT; k++) { const m = bucket[t][k]; m.count = Math.min(cnt[t][k], KCAP[k]); m.instanceMatrix.needsUpdate = true; }
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
-  for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !sim.sim_has_structure(0, REQ[d.key]); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
+  for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !REQ[d.key].every((k) => sim.sim_has_structure(0, k)); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
   stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${rallyMode ? tr('hintRally') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;

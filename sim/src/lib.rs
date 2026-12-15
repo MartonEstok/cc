@@ -139,6 +139,25 @@ pub extern "C" fn sim_step(ticks: u32) {
         }
     }
 }
+static SNAP: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Fills the snapshot buffer with [x0,y0,x1,y1,...] raw Q16.16 and returns its pointer (valid until next call).
+#[no_mangle]
+pub extern "C" fn sim_snapshot() -> *const i32 {
+    let w = WORLD.lock().unwrap();
+    let mut snap = SNAP.lock().unwrap();
+    snap.clear();
+    if let Some(w) = w.as_ref() {
+        for e in &w.entities {
+            snap.push(e.pos.x.0);
+            snap.push(e.pos.y.0);
+        }
+    }
+    snap.as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn sim_count() -> u32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.entities.len() as u32)
+}
 #[no_mangle]
 pub extern "C" fn sim_tick() -> u32 {
     WORLD.lock().unwrap().as_ref().map_or(0, |w| w.tick)

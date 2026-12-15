@@ -1,7 +1,7 @@
 // Runs the Wasm sim in Node (V8) and compares with the native Rust golden hash.
 import { readFileSync } from 'node:fs';
 const wasmPath = process.argv[2] ?? 'target/wasm32-unknown-unknown/release/sim.wasm';
-const GOLDEN = 3033135424801429425n;
+const GOLDEN = 8293674957599576305n;
 const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
 const s = instance.exports;
 s.sim_init(42, 0, 500);

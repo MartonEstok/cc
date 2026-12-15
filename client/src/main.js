@@ -56,6 +56,7 @@ for (let i = 0; i < pos.count; i++) {
 }
 geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 geo.computeVertexNormals();
+const baseColors = colors.slice(), baseColors0 = baseColors; // terrain colours without ore tint
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb4c8);
 scene.fog = new THREE.Fog(0x9fb4c8, 220, 520);
@@ -100,27 +101,33 @@ let simAcc = 0, lastT = performance.now();
 const cmdTick = () => sim.sim_tick() + 1;
 const isArmy = (i) => meta[i * ST + 1] <= 2 && meta[i * ST + 3];
 
-// Placeholder opponent (the real deterministic AI is the separate add-skirmish-ai change): produce units, attack in waves.
-const aiKinds = [0, 1, 2, 0, 2, 1];
-let aiStep = 0;
-function aiThink() {
-  const t = sim.sim_tick();
-  if (t % 300 === 150 && sim.sim_credits(1) > 300) sim.sim_command_produce(cmdTick(), 1, aiKinds[aiStep++ % aiKinds.length]);
-  if (t % 1800 === 1700) for (let i = 0; i < N; i++) if (meta[i * ST] === 1 && isArmy(i)) sim.sim_command_attack_move(cmdTick(), i, 45, 135 + (i % 7));
-}
+const AI_LEVEL = 1;
+sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the teal base
 // Player controls: produce buttons, select army, tap ground to attack-move
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
-function addBtn(label, fn) { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', fn); btns.appendChild(b); }
-addBtn('Rifleman 100', () => sim.sim_command_produce(cmdTick(), 0, 0));
-addBtn('Rocketeer 200', () => sim.sim_command_produce(cmdTick(), 0, 1));
-addBtn('Tank 700', () => sim.sim_command_produce(cmdTick(), 0, 2));
-addBtn('Harvester 800', () => sim.sim_command_produce(cmdTick(), 0, 5));
-addBtn('Barracks 500', () => startPlace(7));
-addBtn('Power plant 600', () => startPlace(6));
-addBtn('Turret 400', () => startPlace(8));
-addBtn('Sell', () => { sellMode = !sellMode; placing = null; });
-addBtn('Select army', () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
-addBtn('Clear', () => selected.clear());
+// ---- i18n: Hungarian and English ----
+const STR = {
+  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+};
+let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
+const tr = (k) => STR[lang][k];
+const btnDefs = [];
+function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', fn); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
+function relabel() { for (const d of btnDefs) d.b.textContent = tr(d.key) + (d.cost ? ' ' + d.cost : ''); document.documentElement.lang = lang; }
+addBtn('rifleman', 100, () => sim.sim_command_produce(cmdTick(), 0, 0));
+addBtn('rocketeer', 200, () => sim.sim_command_produce(cmdTick(), 0, 1));
+addBtn('tank', 700, () => sim.sim_command_produce(cmdTick(), 0, 2));
+addBtn('harvester', 800, () => sim.sim_command_produce(cmdTick(), 0, 5));
+addBtn('barracks', 500, () => startPlace(7));
+addBtn('power', 600, () => startPlace(6));
+addBtn('turret', 400, () => startPlace(8));
+addBtn('sell', 0, () => { sellMode = !sellMode; placing = null; });
+addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
+addBtn('clear', 0, () => selected.clear());
+const langBtn = document.createElement('button'); langBtn.addEventListener('click', () => { lang = lang === 'hu' ? 'en' : 'hu'; localStorage.setItem('ironveil.lang', lang); relabel(); relabelConfirm(); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU'; }); btns.appendChild(langBtn); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU';
+const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
+const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
 const FOOT = { 6: 3, 7: 3, 8: 1 };
 let placing = null, ghost = null, sellMode = false;
@@ -128,9 +135,12 @@ const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshB
 ghostMesh.visible = false; scene.add(ghostMesh);
 const confirmBar = document.createElement('div'); confirmBar.style.cssText = 'display:none;gap:6px'; confirmBar.style.flexWrap = 'wrap';
 btns.parentNode.insertBefore(confirmBar, btns);
-function addConfirm(label, fn) { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'padding:12px 16px;font-size:16px;margin:0 6px 0 0'; b.addEventListener('click', fn); confirmBar.appendChild(b); return b; }
-const okBtn = addConfirm('Place', () => { if (placing !== null && ghost && sim.sim_can_place(0, placing, ghost[0], ghost[1])) { sim.sim_command_build(cmdTick(), 0, placing, ghost[0], ghost[1]); placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; } });
-addConfirm('Cancel', () => { placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; });
+const confirmDefs = [];
+function addConfirm(key, fn) { const b = document.createElement('button'); confirmDefs.push({ b, key }); b.style.cssText = 'padding:12px 16px;font-size:16px;margin:0 6px 0 0'; b.addEventListener('click', fn); confirmBar.appendChild(b); return b; }
+const okBtn = addConfirm('place', () => { if (placing !== null && ghost && sim.sim_can_place(0, placing, ghost[0], ghost[1])) { sim.sim_command_build(cmdTick(), 0, placing, ghost[0], ghost[1]); placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; } });
+addConfirm('cancel', () => { placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; });
+function relabelConfirm() { for (const d of confirmDefs) d.b.textContent = tr(d.key); infoBtn.textContent = tr('info'); }
+relabel(); relabelConfirm();
 function startPlace(kind) { placing = kind; sellMode = false; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'flex'; }
 function setGhost(tx, ty) {
   ghost = [Math.round(tx), Math.round(ty)];
@@ -183,8 +193,24 @@ function drawProjectiles() {
   }
   pinst.count = n; pinst.instanceMatrix.needsUpdate = true; if (pinst.instanceColor) pinst.instanceColor.needsUpdate = true;
 }
+// Minimap (tap to move the camera)
+const mm = document.getElementById('mm'), mmc = mm.getContext('2d');
+const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = MAP;
+{ const g = mmBase.getContext('2d'), im = g.createImageData(MAP, MAP);
+  for (let i = 0; i < MAP * MAP; i++) { const r = baseColors0[i * 3], gg = baseColors0[i * 3 + 1], b = baseColors0[i * 3 + 2]; im.data.set([r * 255, gg * 255, b * 255, 255], i * 4); }
+  g.putImageData(im, 0, 0); }
+function drawMinimap() {
+  const k = mm.width / MAP; mmc.drawImage(mmBase, 0, 0, mm.width, mm.height);
+  for (let i = 0; i < N; i++) {
+    if (!meta[i * ST + 3]) continue;
+    mmc.fillStyle = meta[i * ST] === 0 ? '#d9822b' : '#3f9a98';
+    const big = IS_STRUCT(meta[i * ST + 1]); const sz = big ? 5 : 2.5;
+    mmc.fillRect(buf[i * 2] * k - sz / 2, buf[i * 2 + 1] * k - sz / 2, sz, sz);
+  }
+  mmc.strokeStyle = '#fff'; mmc.lineWidth = 1.5; const vw = dist * 0.9 * k; mmc.strokeRect(target.x * k - vw / 2, target.z * k - vw / 2, vw, vw);
+}
+mm.addEventListener('pointerdown', (e) => { const r = mm.getBoundingClientRect(); target.x = (e.clientX - r.left) / r.width * MAP; target.z = (e.clientY - r.top) / r.height * MAP; e.stopPropagation(); });
 // Ore overlay: tint terrain vertex colours where ore remains (refreshed twice a second)
-const baseColors = colors.slice();
 const oreColor = new THREE.Color(0xe0b13a);
 function refreshOre() {
   const ore = new Int32Array(sim.memory.buffer, sim.sim_ore(), MAP * MAP);
@@ -245,12 +271,12 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist *= Math.exp(e
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 say('Drag: pan. Right-drag or shift-drag: rotate. Wheel / pinch: zoom. Tap a unit to select, tap ground to attack-move. Buttons build units.');
 
-let frames = 0, last = performance.now(), start = last, oreT = 0;
+let frames = 0, last = performance.now(), start = last, oreT = 0, mmT = 0;
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); aiThink(); sim.sim_step(1); readState(); simAcc -= TICK_MS; }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
   const factories = [0, 0];
   for (let i = 0; i < N; i++) {
@@ -271,12 +297,13 @@ renderer.setAnimationLoop(() => {
   }
   inst.count = N;
   inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'VICTORY: enemy factory destroyed'; else if (!factories[0]) outcome = 'DEFEAT: your factory was destroyed'; }
+  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
-  stats.textContent = `Credits ${sim.sim_credits(0)}   Enemy ${sim.sim_credits(1)}   Power ${use}/${gen}${use > gen ? ' LOW' : ''}\n${placing !== null ? 'Tap ground to position, then Place. ' : ''}${sellMode ? 'Tap a building to sell. ' : ''}Queue ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   Selected ${selected.size}\n${outcome}`;
+  stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;
   drawProjectiles();
   if (now - oreT > 500) { refreshOre(); oreT = now; }
+  if (now - mmT > 250) { drawMinimap(); mmT = now; }
   updateCam();
   renderer.render(scene, cam);
   frames++;

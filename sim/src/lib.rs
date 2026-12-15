@@ -1,6 +1,7 @@
 //! Ironveil deterministic simulation core (M0 skeleton).
 //! Rules: no floats, no wall-clock, no hash-ordered iteration. Entities iterate in index order.
 pub mod data;
+mod ai;
 mod econ;
 pub mod fixed;
 pub mod map;
@@ -69,6 +70,8 @@ pub struct World {
     pub ore: Vec<i32>,
     pub credits: [i32; 2],
     pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
+    pub ai: [Option<u8>; 2],         // AI difficulty per team (None = human)
+    pub ai_cycle: [u32; 2],
     fields: BTreeMap<u32, FlowField>,
     pending: Vec<(u32, Command)>, // (tick, command), kept in insertion order
 }
@@ -122,6 +125,8 @@ impl World {
             ore: vec![0; (W * H) as usize],
             credits: [data::START_CREDITS; 2],
             queues: [Vec::new(), Vec::new()],
+            ai: [None, None],
+            ai_cycle: [0, 0],
             fields: BTreeMap::new(),
             pending: Vec::new(),
         }
@@ -226,6 +231,7 @@ impl World {
         self.update_projectiles();
         self.release_dead_footprints();
         self.run_production();
+        self.run_ai();
         self.tick += 1;
     }
 
@@ -432,6 +438,7 @@ impl World {
         };
         feed(self.tick as u64);
         feed(self.rng.0);
+        feed(self.ai_cycle[0] as u64 * 31 + self.ai_cycle[1] as u64);
         feed(self.credits[0] as u32 as u64);
         feed(self.credits[1] as u32 as u64);
         feed(self.ore.iter().map(|&o| o as i64 as u64).fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b)));
@@ -478,6 +485,13 @@ pub extern "C" fn sim_command_attack_move(at_tick: u32, id: u32, x: i32, y: i32)
 pub extern "C" fn sim_init_skirmish(seed_lo: u32, seed_hi: u32) {
     let seed = ((seed_hi as u64) << 32) | seed_lo as u64;
     *WORLD.lock().unwrap() = Some(World::new_skirmish(seed));
+}
+/// Enables the built-in AI for `team` at `level` (0 easy, 1 normal, 2 hard).
+#[no_mangle]
+pub extern "C" fn sim_set_ai(team: u32, level: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.set_ai(team as u8, level as u8);
+    }
 }
 #[no_mangle]
 pub extern "C" fn sim_command_produce(at_tick: u32, team: u32, kind: u32) {
@@ -760,7 +774,7 @@ mod tests {
         }
         eprintln!("avg tick cost, 300 units: {} us", t.elapsed().as_micros() / 600);
     }
-    const GOLDEN: u64 = 3033135424801429425;
+    const GOLDEN: u64 = 8293674957599576305;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

@@ -14,7 +14,7 @@ export async function loadSim(url) {
   return { ...s, hash, positions };
 }
 // Same scenario as the Rust golden test and tools/check-determinism.mjs.
-export const GOLDEN = 3033135424801429425n;
+export const GOLDEN = 8293674957599576305n;
 export async function determinismCheck(url) {
   const s = await loadSim(url);
   s.sim_init(42, 0, 500);

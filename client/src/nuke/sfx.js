@@ -114,3 +114,26 @@ export function geiger(level) {
     s.connect(f); f.connect(g); g.connect(out); s.start(t, 0.001, 0.015);
   }
 }
+
+/** One bomb burst from `dist` away: a shorter, higher-pitched cut of the blast with distance delay and muffling. */
+export function bomb(dist) {
+  if (!live()) return;
+  const near = Math.max(0, 1 - dist / 250), t0 = ctx.currentTime + dist / 30 + Math.random() * 0.02;
+  const s = ctx.createBufferSource(); s.buffer = blastBuf; s.playbackRate.value = 1.6 + Math.random() * 0.3;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500 + 7000 * near * near;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.12 + 0.4 * near, t0); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 1.8);
+  s.connect(f); f.connect(g); g.connect(out); s.start(t0); s.stop(t0 + 2);
+}
+/** Bomber formation passing over: droning engines that swell, then drop in pitch as they leave. */
+export function bombers(dist) {
+  if (!live()) return;
+  const t = ctx.currentTime, dur = 11, near = Math.max(0.15, 1 - dist / 200);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22 * near, t + 5.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; f.connect(g); g.connect(out);
+  for (const base of [68, 71.5, 103]) {
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(base * 1.06, t); o.frequency.setValueAtTime(base * 1.06, t + 5.8); o.frequency.linearRampToValueAtTime(base * 0.93, t + 7);
+    const og = ctx.createGain(); og.gain.value = 0.3; o.connect(og); og.connect(f); o.start(t); o.stop(t + dur);
+  }
+  const n = ctx.createBufferSource(); n.buffer = roarBuf; n.loop = true; const ng = ctx.createGain(); ng.gain.value = 0.5; n.connect(ng); ng.connect(f); n.start(t); n.stop(t + dur);
+}

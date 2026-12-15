@@ -70,6 +70,13 @@ function build(kind, f) {
       for (let i = 0; i < 4; i++) k.cyl(0.17, 0.17, 1.6, -0.55 + (i % 2) * 0.4, 1.25 + Math.floor(i / 2) * 0.32, 0.3, p.trim, -0.95, 0, 10);
       k.cyl(0.06, 0.08, 1.6, 0.95, 1.1, -0.9, p.dark).cyl(0.45, 0.05, 0.12, 0.95, 1.95, -0.9, p.hull, 1.1, 0, 14).box(0.6, 0.1, 0.2, -0.2, 0.83, 1.05, p.accent);
       break;
+    case 15: // reserved placeholder (no unit uses it yet)
+      k.box(0.5, 0.5, 0.5, 0, 0.25, 0, p.dark); break;
+    case 16: // strike uplink: bunker, big tilted dish on a pedestal, antenna mast
+      k.box(2.8, 0.6, 2.6, 0, 0.3, 0, p.dark).box(1.6, 0.7, 1.2, -0.5, 0.95, 0.6, p.hull).cyl(0.25, 0.35, 1.0, 0.6, 1.1, -0.5, p.trim)
+       .cyl(1.05, 0.25, 0.35, 0.6, 1.85, -0.5, p.hull, 0.7, 0, 18).cyl(0.04, 0.04, 0.9, 0.6, 2.2, -0.2, p.dark, 0.7)
+       .cyl(0.05, 0.05, 2.2, -1.1, 1.7, -0.9, p.dark).box(1.2, 0.12, 0.25, -0.5, 1.35, 1.25, p.accent);
+      break;
     case 11: // scout buggy
       if (mer) k.box(1.0, 0.3, 1.8, 0, 0.45, 0, p.hull).box(0.7, 0.25, 0.8, 0, 0.7, -0.2, p.glass).cyl(0.04, 0.04, 0.9, 0.3, 1.0, -0.6, p.trim).box(0.8, 0.08, 0.3, 0, 0.62, 0.7, p.accent);
       else k.box(1.1, 0.3, 1.9, 0, 0.45, 0, p.hull).box(1.0, 0.05, 0.9, 0, 0.9, -0.2, p.dark).cyl(0.04, 0.04, 0.5, 0.45, 0.65, -0.2, p.dark).cyl(0.04, 0.04, 0.5, -0.45, 0.65, -0.2, p.dark).cyl(0.05, 0.05, 0.9, 0, 0.8, 0.5, p.trim, Math.PI / 2).box(0.5, 0.08, 0.3, 0, 0.64, -0.8, p.accent);
@@ -94,6 +101,6 @@ function build(kind, f) {
   return k.geometry();
 }
 
-export const KIND_COUNT = 15; // keep equal to the number of entries in sim data.rs UNITS
+export const KIND_COUNT = 17; // keep equal to the number of entries in sim data.rs UNITS
 export const GEO = [0, 1].map((f) => Array.from({ length: KIND_COUNT }, (_, kind) => build(kind, f)));
 export const MATERIAL = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 });

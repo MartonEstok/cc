@@ -172,7 +172,7 @@ const langBtn = document.createElement('button'); langBtn.addEventListener('clic
 const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
-const FOOT = { 6: 3, 7: 3, 8: 1, 9: 3, 10: 3, 14: 3 };
+const FOOT = { 6: 3, 7: 3, 8: 1, 9: 3, 10: 3, 14: 3, 16: 3 };
 let placing = null, ghost = null, sellMode = false, rallyMode = false, repairMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);

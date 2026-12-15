@@ -303,6 +303,10 @@ impl World {
                 let (fx, fy) = (self.entities[fac].pos.x.to_int(), self.entities[fac].pos.y.to_int());
                 let (sx, sy) = self.nearest_open(fx, fy + 3).unwrap_or((fx, fy + 3));
                 self.entities.push(Entity::spawn(sx, sy, team as u8, kind));
+                if let (Some((rx, ry)), true) = (self.rally[team], kind != HARVESTER) {
+                    let id = (self.entities.len() - 1) as u32;
+                    self.order_move(id, rx, ry, true);
+                }
             } else {
                 self.queues[team][0].1 = prog;
             }
@@ -389,6 +393,19 @@ mod tests {
             w.step();
         }
         assert!(w.entities.iter().filter(|e| e.kind == 0 && e.team == 0).count() >= 4, "no rifleman from barracks");
+    }
+
+    #[test]
+    fn rally_point_directs_new_units() {
+        let mut w = World::new_skirmish(1234);
+        w.push_command(0, Command::Rally { team: 0, x: 80, y: 128 });
+        w.push_command(1, Command::Produce { team: 0, kind: 2 });
+        for _ in 0..1200 {
+            w.step();
+        }
+        let tank = w.entities.iter().find(|e| e.kind == 2 && e.team == 0).expect("tank built");
+        let (x, y) = (tank.pos.x.to_int(), tank.pos.y.to_int());
+        assert!((x - 80).abs() <= 3 && (y - 128).abs() <= 3, "tank at ({x},{y}), not at rally");
     }
 
     #[test]

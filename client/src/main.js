@@ -97,6 +97,7 @@ const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harv
 const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.55, 0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), 300);
 ring.frustumCulled = false; ring.renderOrder = 5; ring.count = 0; scene.add(ring);
 const heading = new Float32Array(CAP);
+const TEAM_FLAG = 0xd9822b;
 const selected = new Set();
 const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
@@ -110,8 +111,8 @@ sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the tea
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
@@ -129,6 +130,7 @@ addBtn('turret', 400, () => startPlace(8));
 addBtn('sell', 0, () => { sellMode = !sellMode; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
 addBtn('clear', 0, () => selected.clear());
+addBtn('rally', 0, () => { rallyMode = !rallyMode; sellMode = false; placing = null; });
 addBtn('box', 0, () => { boxMode = !boxMode; boxBtnState(); });
 const sndBtn = document.createElement('button'); sndBtn.addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); sndBtn.style.opacity = audio.isMuted() ? 0.5 : 1; }); btns.appendChild(sndBtn);
 let boxMode = false;
@@ -138,7 +140,7 @@ const infoBtn = document.createElement('button'); infoBtn.addEventListener('clic
 const origRelabel = relabel;
 // Placement (tap to move the ghost, confirm with the green button) and sell mode
 const FOOT = { 6: 3, 7: 3, 8: 1 };
-let placing = null, ghost = null, sellMode = false;
+let placing = null, ghost = null, sellMode = false, rallyMode = false;
 const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
 ghostMesh.visible = false; scene.add(ghostMesh);
 const confirmBar = document.createElement('div'); confirmBar.style.cssText = 'display:none;gap:6px'; confirmBar.style.flexWrap = 'wrap';
@@ -181,6 +183,7 @@ function tapAt(clientX, clientY) {
   const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
   const tx = hit.point.x + OFF, ty = hit.point.z + OFF;
   if (placing !== null) { setGhost(tx, ty); return; }
+  if (rallyMode) { sim.sim_command_rally(cmdTick(), 0, Math.round(tx), Math.round(ty)); rallyMode = false; return; }
   if (sellMode) { // sell the nearest own structure within 2.5 tiles
     let bi = -1, bd2 = 2.5;
     for (let i = 0; i < N; i++) { if (meta[i * ST] !== 0 || !meta[i * ST + 3] || !IS_STRUCT(meta[i * ST + 1])) continue; const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd2) { bd2 = d; bi = i; } }
@@ -211,6 +214,11 @@ function drawProjectiles() {
   }
   pinst.count = n; pinst.instanceMatrix.needsUpdate = true; if (pinst.instanceColor) pinst.instanceColor.needsUpdate = true;
 }
+const flag = new THREE.Group();
+flag.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), new THREE.MeshStandardMaterial({ color: 0xdddddd })));
+const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.05), new THREE.MeshStandardMaterial({ color: TEAM_FLAG })); cloth.position.set(0.45, 1.9, 0); flag.add(cloth);
+flag.visible = false; scene.add(flag);
+function updateFlag() { const r = sim.sim_rally(0); if (r < 0) { flag.visible = false; return; } const x = Math.floor(r / 1000), y = r % 1000; flag.visible = true; flag.position.set(x - OFF, Math.max(height(x, y), 0) + 1.2, y - OFF); }
 // Sound effects from sim events (positional volume falls off with distance from the camera focus)
 const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
 function sfxEvents() {
@@ -356,8 +364,9 @@ renderer.setAnimationLoop(() => {
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !sim.sim_has_structure(0, REQ[d.key]); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
-  stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;
+  stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${rallyMode ? tr('hintRally') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;
   drawProjectiles();
+  updateFlag();
   if (now - oreT > 500) { refreshOre(); oreT = now; }
   if (now - mmT > 250) { drawMinimap(); mmT = now; }
   updateCam();

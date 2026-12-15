@@ -28,6 +28,8 @@ pub enum Command {
     Attack { id: u32, target: u32 },
     /// Queue a unit of `kind` for `team` at its first factory.
     Produce { team: u8, kind: u8 },
+    /// New units (except harvesters) attack-move to this tile after leaving the factory.
+    Rally { team: u8, x: i32, y: i32 },
     /// Place a structure (cost charged up front, completes after its build time).
     Build { team: u8, kind: u8, x: i32, y: i32 },
     Sell { id: u32 },
@@ -77,6 +79,7 @@ pub struct World {
     pub credits: [i32; 2],
     pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
     pub fog: [Vec<u8>; 2],           // 0 unexplored, 1 explored, 2 visible
+    pub rally: [Option<(i32, i32)>; 2],
     pub ai: [Option<u8>; 2],         // AI difficulty per team (None = human)
     pub ai_cycle: [u32; 2],
     pub sw: strike::Strikes,
@@ -134,6 +137,7 @@ impl World {
             credits: [data::START_CREDITS; 2],
             queues: [Vec::new(), Vec::new()],
             fog: [vec![0; (W * H) as usize], vec![0; (W * H) as usize]],
+            rally: [None, None],
             ai: [None, None],
             ai_cycle: [0, 0],
             sw: strike::Strikes::default(),
@@ -427,6 +431,11 @@ impl World {
                 self.order_move(id, x, y, matches!(c, Command::AttackMove { .. }));
             }
             Command::Produce { team, kind } => self.enqueue(team, kind),
+            Command::Rally { team, x, y } => {
+                if team < 2 {
+                    self.rally[team as usize] = Some((x.clamp(0, W - 1), y.clamp(0, H - 1)));
+                }
+            }
             Command::Build { team, kind, x, y } => self.build_structure(team, kind, x, y),
             Command::Sell { id } => self.sell(id),
             Command::Stop { id } => {
@@ -453,6 +462,10 @@ impl World {
         feed(self.tick as u64);
         feed(self.rng.0);
         feed(self.fog[0].iter().filter(|&&c| c > 0).count() as u64 * 65537 + self.fog[1].iter().filter(|&&c| c > 0).count() as u64);
+        let rally: u64 = self.rally.iter().map(|r| r.map_or(0, |(x, y)| (x * 1000 + y + 1) as u64)).sum();
+        if rally != 0 {
+            feed(rally); // only hashed once a rally point exists, so older golden hashes stay valid
+        }
         feed(self.ai_cycle[0] as u64 * 31 + self.ai_cycle[1] as u64);
         feed(self.credits[0] as u32 as u64);
         feed(self.credits[1] as u32 as u64);
@@ -516,6 +529,17 @@ pub extern "C" fn sim_command_produce(at_tick: u32, team: u32, kind: u32) {
     if let Some(w) = WORLD.lock().unwrap().as_mut() {
         w.push_command(at_tick, Command::Produce { team: team as u8, kind: kind as u8 });
     }
+}
+#[no_mangle]
+pub extern "C" fn sim_command_rally(at_tick: u32, team: u32, x: i32, y: i32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Rally { team: team as u8, x, y });
+    }
+}
+/// Rally point for a team as x * 1000 + y, or -1 when none is set.
+#[no_mangle]
+pub extern "C" fn sim_rally(team: u32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(-1, |w| w.rally[(team & 1) as usize].map_or(-1, |(x, y)| x * 1000 + y))
 }
 #[no_mangle]
 pub extern "C" fn sim_credits(team: u32) -> i32 {

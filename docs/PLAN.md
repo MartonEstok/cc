@@ -63,5 +63,8 @@ Sim decides timing and damage (deterministic). Renderer plays: warning (siren, m
 - 2000 animated instances held a steady 60.0 fps from t=825 s to t=975 s: no thermal throttling seen at this load.
 - Caveat: the screenshot cut off the "Renderer backend" line, so WebGPU vs. WebGL2 fallback is still unconfirmed. Safari reports a desktop-class Mac user agent on iPad. The load is light; the nuke and a 500-unit battle still need their own stress tests.
 
+### Terrain scene check (same day, iPad, Brave on iPadOS 18.7, Safari engine 27.2.1)
+- `Renderer backend: WebGPU` confirmed; Determinism PASS with the same hash; 500 Wasm-simulated units on terrain with shadows held 60.0 fps from t=10 s to t=65 s (38.5 fps during the first 5 s warm-up). WebGPU works on iPadOS 18.7 here, so no WebGL2 fallback is needed on the reference device.
+
 ## 9. Working agreements
 Short time-capped test runs, regular progress updates, small changes via OpenSpec (`openspec/changes/<id>/`), and each milestone ends with something Marton can open and play via a link.

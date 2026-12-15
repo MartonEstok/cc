@@ -14,11 +14,11 @@ export async function loadSim(url) {
   return { ...s, hash, positions };
 }
 // Same scenario as the Rust golden test and tools/check-determinism.mjs.
-export const GOLDEN = 7652958560049642147n;
+export const GOLDEN = 15402936494421647539n;
 export async function determinismCheck(url) {
   const s = await loadSim(url);
   s.sim_init(42, 0, 500);
-  for (let id = 0; id < 500; id++) s.sim_command_move(3, id, (100 + (id % 50)) << 16, 200 << 16);
+  for (let id = 0; id < 500; id++) s.sim_command_move(3, id, 100 + (id % 10) * 3, 200);
   s.sim_step(600);
   const h = s.hash();
   return { ok: h === GOLDEN, hash: h.toString() };

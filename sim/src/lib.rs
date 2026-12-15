@@ -1,25 +1,29 @@
 //! Ironveil deterministic simulation core (M0 skeleton).
 //! Rules: no floats, no wall-clock, no hash-ordered iteration. Entities iterate in index order.
 pub mod fixed;
+pub mod map;
 pub mod path;
 pub mod rng;
 
 use fixed::{Fx, Vec2};
+use map::{Map, H, W};
+use path::{FlowField, Grid};
 use rng::Rng;
+use std::collections::BTreeMap;
 
 pub const TICK_HZ: u32 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Move entity `id` towards a target position.
-    Move { id: u32, x: i32, y: i32 }, // x,y in Q16.16 raw
+    /// Move entity `id` to tile (x, y); the nearest open tile is used if it is blocked.
+    Move { id: u32, x: i32, y: i32 },
     Stop { id: u32 },
 }
 
 #[derive(Clone, Debug)]
 pub struct Entity {
     pub pos: Vec2,
-    pub target: Option<Vec2>,
+    pub goal: Option<u32>, // goal cell index (key into flow-field cache)
     pub speed: Fx,
     pub hp: i32,
 }
@@ -27,34 +31,61 @@ pub struct Entity {
 pub struct World {
     pub tick: u32,
     pub rng: Rng,
+    pub map: Map,
+    pub grid: Grid,
     pub entities: Vec<Entity>,
+    fields: BTreeMap<u32, FlowField>,
     pending: Vec<(u32, Command)>, // (tick, command), kept in insertion order
 }
 
 impl World {
-    /// Creates a world with `n` entities scattered by the seeded RNG on a 256x256 map.
+    /// Generates terrain from `seed` and scatters `n` entities on open tiles.
     pub fn new(seed: u64, n: u32) -> World {
+        let map = Map::generate(seed);
+        let mut grid = Grid::new(W, H);
+        grid.blocked = map.blocked.clone();
         let mut rng = Rng::new(seed);
         let mut entities = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            let x = rng.below(256) as i32;
-            let y = rng.below(256) as i32;
+        while entities.len() < n as usize {
+            let x = rng.below(W as u32) as i32;
+            let y = rng.below(H as u32) as i32;
+            if grid.blocked[grid.idx(x, y)] {
+                continue;
+            }
             entities.push(Entity {
-                pos: Vec2::new(Fx::from_int(x), Fx::from_int(y)),
-                target: None,
+                pos: Vec2::new(Fx::from_int(x) + Fx::ratio(1, 2), Fx::from_int(y) + Fx::ratio(1, 2)),
+                goal: None,
                 speed: Fx::ratio(1, 4),
                 hp: 100,
             });
         }
-        World { tick: 0, rng, entities, pending: Vec::new() }
+        World { tick: 0, rng, map, grid, entities, fields: BTreeMap::new(), pending: Vec::new() }
     }
 
     pub fn push_command(&mut self, at_tick: u32, c: Command) {
         self.pending.push((at_tick, c));
     }
 
+    /// Nearest open tile to (x, y), searching square rings outward in a fixed order.
+    fn nearest_open(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        let (x, y) = (x.clamp(0, W - 1), y.clamp(0, H - 1));
+        for r in 0..W {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dy.abs()) != r {
+                        continue;
+                    }
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx >= 0 && ny >= 0 && nx < W && ny < H && !self.grid.blocked[self.grid.idx(nx, ny)] {
+                        return Some((nx, ny));
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn step(&mut self) {
-        // Apply commands scheduled for this tick, in insertion order.
         let now = self.tick;
         let mut i = 0;
         while i < self.pending.len() {
@@ -65,17 +96,25 @@ impl World {
                 i += 1;
             }
         }
-        // Move entities.
+        let half = Fx::ratio(1, 2);
         for e in self.entities.iter_mut() {
-            if let Some(t) = e.target {
-                let d = t.sub(e.pos);
-                let dist = d.len();
-                if dist <= e.speed {
-                    e.pos = t;
-                    e.target = None;
-                } else {
-                    e.pos = e.pos.add(d.normalized().scale(e.speed));
+            let Some(goal) = e.goal else { continue };
+            let ff = &self.fields[&goal];
+            let (cx, cy) = (e.pos.x.to_int(), e.pos.y.to_int());
+            // Aim at the next cell centre from the flow field, or the goal cell centre when there.
+            let (tx, ty) = match ff.next(&self.grid, cx, cy) {
+                Some(c) => c,
+                None => (cx, cy),
+            };
+            let target = Vec2::new(Fx::from_int(tx) + half, Fx::from_int(ty) + half);
+            let d = target.sub(e.pos);
+            if d.len() <= e.speed {
+                e.pos = target;
+                if ff.dist[(ty * W + tx) as usize] == 0 {
+                    e.goal = None;
                 }
+            } else {
+                e.pos = e.pos.add(d.normalized().scale(e.speed));
             }
         }
         self.tick += 1;
@@ -84,13 +123,28 @@ impl World {
     fn apply(&mut self, c: Command) {
         match c {
             Command::Move { id, x, y } => {
-                if let Some(e) = self.entities.get_mut(id as usize) {
-                    e.target = Some(Vec2::new(Fx(x), Fx(y)));
+                if (id as usize) < self.entities.len() {
+                    if let Some((gx, gy)) = self.nearest_open(x, y) {
+                        let key = (gy * W + gx) as u32;
+                        if !self.fields.contains_key(&key) {
+                            if self.fields.len() >= 64 {
+                                // Evict the lowest key still unused by any entity (deterministic).
+                                let used: Vec<u32> = self.entities.iter().filter_map(|e| e.goal).collect();
+                                let victim = self.fields.keys().copied().find(|k| !used.contains(k));
+                                if let Some(v) = victim {
+                                    self.fields.remove(&v);
+                                }
+                            }
+                            let ff = self.grid.flow_field(gx, gy);
+                            self.fields.insert(key, ff);
+                        }
+                        self.entities[id as usize].goal = Some(key);
+                    }
                 }
             }
             Command::Stop { id } => {
                 if let Some(e) = self.entities.get_mut(id as usize) {
-                    e.target = None;
+                    e.goal = None;
                 }
             }
         }
@@ -139,6 +193,16 @@ pub extern "C" fn sim_step(ticks: u32) {
         }
     }
 }
+/// Terrain height per cell (1/1000 tile), row-major 256x256. Valid while the world lives.
+#[no_mangle]
+pub extern "C" fn sim_heights() -> *const i32 {
+    WORLD.lock().unwrap().as_ref().map_or(core::ptr::null(), |w| w.map.height.as_ptr())
+}
+/// Blocked flag per cell (1 = water or cliff), row-major.
+#[no_mangle]
+pub extern "C" fn sim_blocked() -> *const u8 {
+    WORLD.lock().unwrap().as_ref().map_or(core::ptr::null(), |w| w.map.blocked.as_ptr() as *const u8)
+}
 static SNAP: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 /// Fills the snapshot buffer with [x0,y0,x1,y1,...] raw Q16.16 and returns its pointer (valid until next call).
 #[no_mangle]
@@ -178,7 +242,7 @@ mod tests {
     fn run(seed: u64) -> Vec<u64> {
         let mut w = World::new(seed, 500);
         for id in 0..500u32 {
-            w.push_command(3, Command::Move { id, x: Fx::from_int(100 + (id as i32 % 50)).0, y: Fx::from_int(200).0 });
+            w.push_command(3, Command::Move { id, x: 100 + (id as i32 % 10) * 3, y: 200 });
         }
         let mut hashes = Vec::new();
         for _ in 0..600 {
@@ -210,7 +274,23 @@ mod tests {
         let h = run(42);
         assert_eq!(*h.last().unwrap(), GOLDEN);
     }
-    const GOLDEN: u64 = 7652958560049642147;
+    #[test]
+    fn units_respect_terrain_and_arrive() {
+        let mut w = World::new(1234, 200);
+        for id in 0..200u32 {
+            w.push_command(1, Command::Move { id, x: 128, y: 128 });
+        }
+        for _ in 0..1500 {
+            w.step();
+            for e in &w.entities {
+                assert!(!w.grid.blocked[w.grid.idx(e.pos.x.to_int(), e.pos.y.to_int())], "unit entered blocked cell");
+            }
+        }
+        let moving = w.entities.iter().filter(|e| e.goal.is_some()).count();
+        eprintln!("still moving after 1500 ticks: {moving}");
+        assert!(moving < 20);
+    }
+    const GOLDEN: u64 = 15402936494421647539;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.
@@ -243,7 +323,7 @@ pub mod replay {
         #[test]
         fn replay_matches_live_run() {
             let cmds: Vec<(u32, Command)> =
-                (0..50u32).map(|i| (5 + i, Command::Move { id: i, x: Fx::from_int(10 + i as i32).0, y: Fx::from_int(20).0 })).collect();
+                (0..50u32).map(|i| (5 + i, Command::Move { id: i, x: 10 + (i as i32 % 5) * 4, y: 20 })).collect();
             let r = Replay { seed: 7, entities: 100, commands: cmds.clone() };
             // Live run in a different command-insertion order for different ticks still matches.
             let mut w = World::new(7, 100);

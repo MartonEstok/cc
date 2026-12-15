@@ -24,36 +24,34 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 
-// ---- Procedural terrain (render-only; floats are fine here) ----
-const MAP = 256; // sim map is 256x256 tiles
-function hash2(x, y) { let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-function vnoise(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+// ---- Terrain comes from the simulation (single source of truth); the renderer only colours it ----
+const MAP = 256;
+const OFF = (MAP - 1) / 2; // tile (x, y) maps to world (x - OFF, y - OFF)
+const sim = await loadSim(WASM);
+sim.sim_init(1234, 0, 500);
+const hts = new Int32Array(sim.memory.buffer, sim.sim_heights(), MAP * MAP).slice(); // 1/1000 tile
+function height(x, y) { // bilinear, tile coords, world units
+  x = Math.min(Math.max(x, 0), MAP - 1.001); y = Math.min(Math.max(y, 0), MAP - 1.001);
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const h = (i, j) => hts[j * MAP + i] / 1000;
+  return h(xi, yi) * (1 - fx) * (1 - fy) + h(xi + 1, yi) * fx * (1 - fy) + h(xi, yi + 1) * (1 - fx) * fy + h(xi + 1, yi + 1) * fx * fy;
 }
-function height(x, y) {
-  let h = 0, amp = 1, f = 0.012, tot = 0;
-  for (let o = 0; o < 5; o++) { h += vnoise(x * f + 17, y * f + 91) * amp; tot += amp; amp *= 0.5; f *= 2; }
-  return Math.pow(h / tot, 1.6) * 28 - 4;
-}
-const SEG = 255;
-const geo = new THREE.PlaneGeometry(MAP, MAP, SEG, SEG);
+function vn(x, y) { let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+const SEG = MAP - 1;
+const geo = new THREE.PlaneGeometry(SEG, SEG, SEG, SEG);
 geo.rotateX(-Math.PI / 2);
 const pos = geo.attributes.position;
 const colors = new Float32Array(pos.count * 3);
 const c = new THREE.Color();
 for (let i = 0; i < pos.count; i++) {
-  const x = pos.getX(i) + MAP / 2, z = pos.getZ(i) + MAP / 2;
-  const h = height(x, z);
+  const h = hts[i] / 1000;
   pos.setY(i, h);
-  const n = vnoise(x * 0.3, z * 0.3) * 0.12;
+  const n = vn(i % MAP, Math.floor(i / MAP)) * 0.08;
   if (h < 0) c.setRGB(0.10, 0.22, 0.30);
-  else if (h < 0.8) c.setRGB(0.55 + n, 0.50 + n, 0.36);        // shore sand
-  else if (h < 9) c.setRGB(0.26 + n, 0.38 + n, 0.20);          // grass
-  else if (h < 16) c.setRGB(0.36 + n, 0.33 + n, 0.28);         // rock
-  else c.setRGB(0.80, 0.80, 0.82);                              // snow caps
+  else if (h < 0.8) c.setRGB(0.55 + n, 0.50 + n, 0.36);
+  else if (h < 9) c.setRGB(0.26 + n, 0.38 + n, 0.20);
+  else if (h < 16) c.setRGB(0.36 + n, 0.33 + n, 0.28);
+  else c.setRGB(0.80, 0.80, 0.82);
   colors.set([c.r, c.g, c.b], i * 3);
 }
 geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -75,8 +73,6 @@ scene.add(sun); scene.add(sun.target);
 
 // ---- Units driven by the Wasm simulation ----
 const N = 500;
-const sim = await loadSim(WASM);
-sim.sim_init(1234, 0, N);
 const buf = new Float32Array(N * 2), prev = new Float32Array(N * 2);
 sim.positions(buf); prev.set(buf);
 const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.9, 2.2), new THREE.MeshStandardMaterial({ color: 0xc9c2b0, roughness: 0.5, metalness: 0.35 }), N);
@@ -85,9 +81,10 @@ scene.add(inst);
 const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
-function order() { // order every unit to a random point; commands are scheduled for the next tick
+function order() { // five group orders: units are split between five random goals (flow fields are shared per goal)
   const t = sim.sim_tick() + 1;
-  for (let i = 0; i < N; i++) sim.sim_command_move(t, i, Math.floor(Math.random() * 250 + 3) << 16, Math.floor(Math.random() * 250 + 3) << 16);
+  const goals = Array.from({ length: 5 }, () => [Math.floor(Math.random() * 250 + 3), Math.floor(Math.random() * 250 + 3)]);
+  for (let i = 0; i < N; i++) { const g = goals[i % 5]; sim.sim_command_move(t, i, g[0], g[1]); }
 }
 order(); setInterval(order, 20000);
 addEventListener('keydown', (e) => { if (e.key === ' ') order(); });
@@ -102,8 +99,8 @@ function updateCam() {
   dist = Math.min(Math.max(dist, 25), 260);
   pitch = Math.min(Math.max(pitch, 0.35), 1.35);
   const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist);
-  cam.position.set(target.x - MAP / 2 + off.x, target.y + off.y, target.z - MAP / 2 + off.z);
-  cam.lookAt(target.x - MAP / 2, target.y, target.z - MAP / 2);
+  cam.position.set(target.x - OFF + off.x, target.y + off.y, target.z - OFF + off.z);
+  cam.lookAt(target.x - OFF, target.y, target.z - OFF);
 }
 function pan(dx, dy) {
   const k = dist * 0.0016;
@@ -143,7 +140,7 @@ renderer.setAnimationLoop(() => {
   for (let i = 0; i < N; i++) {
     const x = prev[i * 2] + (buf[i * 2] - prev[i * 2]) * a, z = prev[i * 2 + 1] + (buf[i * 2 + 1] - prev[i * 2 + 1]) * a;
     const dx = buf[i * 2] - prev[i * 2], dz = buf[i * 2 + 1] - prev[i * 2 + 1];
-    dummy.position.set(x - MAP / 2, Math.max(height(x, z), 0) + 0.5, z - MAP / 2);
+    dummy.position.set(x - OFF, Math.max(height(x, z), 0) + 0.5, z - OFF);
     if (dx || dz) dummy.rotation.y = Math.atan2(dx, dz);
     dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
   }

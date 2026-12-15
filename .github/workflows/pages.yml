@@ -19,6 +19,7 @@ jobs:
       - run: cargo build --release --target wasm32-unknown-unknown -p sim
       - run: node tools/check-determinism.mjs
       - run: cargo run --release -p sim --bin headless -- replays/sample.txt --verify
+      - run: cargo run --release -p sim --bin headless -- replays/nuke.txt --verify
       - run: mkdir -p client/public && cp target/wasm32-unknown-unknown/release/sim.wasm client/public/sim.wasm
       - run: npm ci && npm run build
         working-directory: client

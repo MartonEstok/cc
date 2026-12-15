@@ -1,7 +1,8 @@
 //! Headless replay runner. Usage: headless <replay.txt> [--verify]
 //! Format (text, one item per line): `seed N`, `entities N`, `ticks N`, `cmd TICK ID X Y` (X,Y raw Q16.16),
 //! and, written by this tool, `hash TICK HEX` lines. With --verify the stored hashes must match.
-use sim::{replay::Replay, Command};
+//! Optional: `scenario skirmish` (two bases), `ai TEAM LEVEL`, `strike TICK TEAM X Y PREP FLIGHT` (debug nuke).
+use sim::{replay::{Replay, Setup}, Command};
 use std::{env, fs, process};
 
 fn main() {
@@ -12,6 +13,7 @@ fn main() {
     let (mut seed, mut ents, mut ticks) = (0u64, 0u32, 0u32);
     let mut cmds = Vec::new();
     let mut expected: Vec<(u32, u64)> = Vec::new();
+    let mut setup = Setup::default();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let p: Vec<&str> = line.split_whitespace().collect();
         match p[0] {
@@ -19,12 +21,15 @@ fn main() {
             "entities" => ents = p[1].parse().unwrap(),
             "ticks" => ticks = p[1].parse().unwrap(),
             "cmd" => cmds.push((p[1].parse().unwrap(), Command::Move { id: p[2].parse().unwrap(), x: p[3].parse().unwrap(), y: p[4].parse().unwrap() })),
+            "scenario" => setup.skirmish = p[1] == "skirmish",
+            "ai" => setup.ai.push((p[1].parse().unwrap(), p[2].parse().unwrap())),
+            "strike" => cmds.push((p[1].parse().unwrap(), Command::DebugStrike { team: p[2].parse().unwrap(), x: p[3].parse().unwrap(), y: p[4].parse().unwrap(), prep: p[5].parse().unwrap(), flight: p[6].parse().unwrap() })),
             "hash" => expected.push((p[1].parse().unwrap(), u64::from_str_radix(p[2], 16).unwrap())),
             other => panic!("unknown line: {other}"),
         }
     }
     let r = Replay { seed, entities: ents, commands: cmds };
-    let hashes = r.hashes(ticks, 15);
+    let hashes = r.hashes_with(&setup, ticks, 15);
     if verify {
         if expected.len() != hashes.len() {
             eprintln!("FAIL: {} stored hashes, {} computed", expected.len(), hashes.len());

@@ -38,6 +38,10 @@ pub const HARVESTER: u8 = 5;
 pub const POWER_PLANT: u8 = 6;
 pub const BARRACKS: u8 = 7;
 pub const TURRET: u8 = 8;
+/// Strategic missile silo (superweapon). Charge, launch and blast rules live in `strike.rs`.
+pub const SILO: u8 = 9;
+/// Anti-ballistic interceptor site: can shoot down one incoming strategic missile per reload.
+pub const INTERCEPTOR: u8 = 10;
 
 const fn unit(name: &'static str, hp: i32, speed: Fx, range: i32, vision: i32, damage: i32, cooldown: u16, weapon: Weapon, armor: Armor, cost: i32, build_ticks: u32, produced_at: u8) -> UnitDef {
     UnitDef { name, hp, speed, range: Fx::from_int(range), vision: Fx::from_int(vision), damage, cooldown, weapon, armor, cost, build_ticks, producible: true, structure: false, buildable: false, footprint: 0, power: 0, requires: NONE, produced_at }
@@ -46,7 +50,7 @@ const fn building(name: &'static str, hp: i32, cost: i32, build_ticks: u32, foot
     UnitDef { name, hp, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost, build_ticks, producible: false, structure: true, buildable, footprint, power, requires, produced_at: NONE }
 }
 
-pub const UNITS: [UnitDef; 9] = [
+pub const UNITS: [UnitDef; 11] = [
     unit("rifleman", 100, Fx::ratio(1, 5), 5, 10, 8, 8, Weapon::Bullet, Armor::Infantry, 100, 90, BARRACKS),
     unit("rocketeer", 80, Fx::ratio(9, 50), 7, 10, 40, 30, Weapon::AntiArmor, Armor::Infantry, 200, 150, BARRACKS),
     unit("tank", 400, Fx::ratio(1, 4), 8, 11, 30, 20, Weapon::Shell, Armor::Vehicle, 700, 300, FACTORY),
@@ -56,6 +60,8 @@ pub const UNITS: [UnitDef; 9] = [
     building("power plant", 600, 600, 240, 3, 100, FACTORY, true),
     building("barracks", 800, 500, 200, 3, -20, POWER_PLANT, true),
     UnitDef { range: Fx::from_int(8), vision: Fx::from_int(10), damage: 20, cooldown: 15, weapon: Weapon::Shell, ..building("turret", 500, 400, 150, 1, -10, BARRACKS, true) },
+    building("missile silo", 1500, 5000, 900, 3, -60, FACTORY, true),
+    building("interceptor site", 700, 1500, 450, 3, -40, BARRACKS, true),
 ];
 
 /// Harvesting numbers: ore per tick taken, cargo capacity, credits per ore unit.

@@ -194,7 +194,7 @@ impl World {
                         continue;
                     }
                     let (nx, ny) = (x + dx, y + dy);
-                    if nx >= 0 && ny >= 0 && nx < W && ny < H && self.ore[self.grid.idx(nx, ny)] > 0 {
+                    if nx >= 0 && ny >= 0 && nx < W && ny < H && self.ore[self.grid.idx(nx, ny)] > 0 && !self.irradiated(nx, ny) {
                         return Some((nx, ny));
                     }
                 }
@@ -228,7 +228,7 @@ impl World {
             2 => {
                 let cell = self.grid.idx(cx, cy);
                 let cargo = self.entities[i].cargo;
-                if self.ore[cell] > 0 && cargo < CARGO_CAP {
+                if self.ore[cell] > 0 && cargo < CARGO_CAP && !self.irradiated(cx, cy) {
                     let take = HARVEST_RATE.min(self.ore[cell]).min(CARGO_CAP - cargo);
                     self.ore[cell] -= take;
                     self.entities[i].cargo += take;

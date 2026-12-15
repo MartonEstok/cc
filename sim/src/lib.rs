@@ -7,6 +7,7 @@ pub mod fixed;
 pub mod map;
 pub mod path;
 pub mod rng;
+pub mod strike;
 
 use data::UNITS;
 use fixed::{Fx, Vec2};
@@ -30,6 +31,10 @@ pub enum Command {
     Build { team: u8, kind: u8, x: i32, y: i32 },
     Sell { id: u32 },
     Stop { id: u32 },
+    /// Launch a charged missile silo `id` at tile (x, y).
+    Launch { id: u32, x: i32, y: i32 },
+    /// Test strike without a silo (debug/preview); `prep` and `flight` in ticks.
+    DebugStrike { team: u8, x: i32, y: i32, prep: u32, flight: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +77,7 @@ pub struct World {
     pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
     pub ai: [Option<u8>; 2],         // AI difficulty per team (None = human)
     pub ai_cycle: [u32; 2],
+    pub sw: strike::Strikes,
     fields: BTreeMap<u32, FlowField>,
     pending: Vec<(u32, Command)>, // (tick, command), kept in insertion order
 }
@@ -127,6 +133,7 @@ impl World {
             queues: [Vec::new(), Vec::new()],
             ai: [None, None],
             ai_cycle: [0, 0],
+            sw: strike::Strikes::default(),
             fields: BTreeMap::new(),
             pending: Vec::new(),
         }
@@ -229,6 +236,7 @@ impl World {
         }
         self.separate();
         self.update_projectiles();
+        self.run_strikes();
         self.release_dead_footprints();
         self.run_production();
         self.run_ai();
@@ -424,6 +432,8 @@ impl World {
                     e.target = None;
                 }
             }
+            Command::Launch { id, x, y } => self.launch(id, x, y),
+            Command::DebugStrike { team, x, y, prep, flight } => self.debug_strike(team, x, y, prep, flight),
         }
     }
 
@@ -454,6 +464,9 @@ impl World {
             feed(((e.team as u64) << 24) | ((e.kind as u64) << 16) | ((e.alive as u64) << 8) | e.cd as u64);
             feed(((e.cargo as u64) << 8) | e.hstate as u64);
             feed(e.build as u64);
+        }
+        if !self.sw.is_empty() {
+            feed(self.sw.hash()); // only fed once a silo, interceptor or strike exists: older replays keep their hashes
         }
         h
     }
@@ -582,6 +595,59 @@ pub extern "C" fn sim_meta() -> *const i32 {
         }
     }
     m.as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn sim_command_launch(at_tick: u32, id: u32, x: i32, y: i32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Launch { id, x, y });
+    }
+}
+#[no_mangle]
+pub extern "C" fn sim_command_debug_strike(at_tick: u32, team: u32, x: i32, y: i32, prep: u32, flight: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::DebugStrike { team: team as u8, x, y, prep, flight });
+    }
+}
+/// Silo charge in ticks (0 if `id` is not a completed silo); full at `sim_charge_ticks()`.
+#[no_mangle]
+pub extern "C" fn sim_silo_charge(id: u32) -> u32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.sw.charge_of(id))
+}
+#[no_mangle]
+pub extern "C" fn sim_charge_ticks() -> u32 {
+    strike::CHARGE_TICKS
+}
+/// Interceptor reload ticks left (0 = ready).
+#[no_mangle]
+pub extern "C" fn sim_interceptor_reload(id: u32) -> u32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.sw.reload.iter().find(|r| r.0 == id).map_or(0, |r| r.1))
+}
+static STRK: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Strikes, 16 ints each: [team, phase, from_x, from_y, to_x, to_y (raw Q16.16), launch, liftoff, impact,
+/// icpt_fire, icpt_at, icpt_x, icpt_y (raw), seed, silo (-1 none), front (raw)]. Phases: 0 countdown,
+/// 1 flight, 2 blast, 3 done, 4 intercepted, 5 aborted. Count via sim_strike_count.
+#[no_mangle]
+pub extern "C" fn sim_strikes() -> *const i32 {
+    let w = WORLD.lock().unwrap();
+    let mut m = STRK.lock().unwrap();
+    m.clear();
+    if let Some(w) = w.as_ref() {
+        for s in &w.sw.list {
+            let (ix, iy) = if s.icpt_site != u32::MAX { let p = w.entities[s.icpt_site as usize].pos; (p.x.0, p.y.0) } else { (0, 0) };
+            m.extend_from_slice(&[s.team as i32, s.phase as i32, s.from.x.0, s.from.y.0, s.to.x.0, s.to.y.0, s.launch as i32, s.liftoff as i32, s.impact as i32, s.icpt_fire as i32, s.icpt_at as i32, ix, iy, s.seed as i32, s.silo as i32, s.front.0]);
+        }
+    }
+    m.as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn sim_strike_count() -> u32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.sw.list.len() as u32)
+}
+/// Blast constants for the renderer: [kill radius, blast radius, shock speed per tick, zone radius] raw Q16.16, then zone ticks.
+#[no_mangle]
+pub extern "C" fn sim_strike_const(i: u32) -> i32 {
+    use strike::*;
+    match i { 0 => KILL_RADIUS.0, 1 => BLAST_RADIUS.0, 2 => SHOCK_SPEED.0, 3 => ZONE_RADIUS.0, 4 => ZONE_TICKS as i32, 5 => INTERCEPT_RANGE.0, _ => 0 }
 }
 #[no_mangle]
 pub extern "C" fn sim_command_move(at_tick: u32, id: u32, x: i32, y: i32) {
@@ -790,9 +856,21 @@ pub mod replay {
         pub entities: u32,
         pub commands: Vec<(u32, Command)>,
     }
+    /// Optional replay setup: a skirmish map (two bases) instead of scattered units, plus built-in AI teams.
+    #[derive(Default)]
+    pub struct Setup {
+        pub skirmish: bool,
+        pub ai: Vec<(u8, u8)>,
+    }
     impl Replay {
         pub fn hashes(&self, ticks: u32, every: u32) -> Vec<u64> {
-            let mut w = World::new(self.seed, self.entities);
+            self.hashes_with(&Setup::default(), ticks, every)
+        }
+        pub fn hashes_with(&self, setup: &Setup, ticks: u32, every: u32) -> Vec<u64> {
+            let mut w = if setup.skirmish { World::new_skirmish(self.seed) } else { World::new(self.seed, self.entities) };
+            for &(team, level) in &setup.ai {
+                w.set_ai(team, level);
+            }
             for (t, c) in &self.commands {
                 w.push_command(*t, *c);
             }

@@ -61,7 +61,7 @@ renderer.setAnimationLoop((t) => {
     const mins = Math.floor((now - start) / 60000);
     if (mins !== minute || frames) {
       say(`t=${Math.round((now - start) / 1000)}s fps=${fps.toFixed(1)} (${N} instances)`);
-      if (log.length > 40) log.splice(4, 1);
+      if (log.length > 40) log.splice(6, 1);
     }
     minute = mins; frames = 0; last = now;
   }

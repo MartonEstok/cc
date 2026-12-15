@@ -1,6 +1,7 @@
 //! Ironveil deterministic simulation core (M0 skeleton).
 //! Rules: no floats, no wall-clock, no hash-ordered iteration. Entities iterate in index order.
 pub mod fixed;
+pub mod path;
 pub mod rng;
 
 use fixed::{Fx, Vec2};
@@ -191,4 +192,53 @@ mod tests {
         assert_eq!(*h.last().unwrap(), GOLDEN);
     }
     const GOLDEN: u64 = 7652958560049642147;
+}
+
+/// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.
+pub mod replay {
+    use super::*;
+    pub struct Replay {
+        pub seed: u64,
+        pub entities: u32,
+        pub commands: Vec<(u32, Command)>,
+    }
+    impl Replay {
+        pub fn hashes(&self, ticks: u32, every: u32) -> Vec<u64> {
+            let mut w = World::new(self.seed, self.entities);
+            for (t, c) in &self.commands {
+                w.push_command(*t, *c);
+            }
+            let mut out = Vec::new();
+            for _ in 0..ticks {
+                w.step();
+                if w.tick % every == 0 {
+                    out.push(w.state_hash());
+                }
+            }
+            out
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn replay_matches_live_run() {
+            let cmds: Vec<(u32, Command)> =
+                (0..50u32).map(|i| (5 + i, Command::Move { id: i, x: Fx::from_int(10 + i as i32).0, y: Fx::from_int(20).0 })).collect();
+            let r = Replay { seed: 7, entities: 100, commands: cmds.clone() };
+            // Live run in a different command-insertion order for different ticks still matches.
+            let mut w = World::new(7, 100);
+            for (t, c) in cmds.iter().rev() {
+                w.push_command(*t, *c);
+            }
+            let mut live = Vec::new();
+            for _ in 0..300 {
+                w.step();
+                if w.tick % 15 == 0 {
+                    live.push(w.state_hash());
+                }
+            }
+            assert_eq!(r.hashes(300, 15), live);
+        }
+    }
 }

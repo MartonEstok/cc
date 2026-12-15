@@ -58,5 +58,10 @@ Sim decides timing and damage (deterministic). Renderer plays: warning (siren, m
 - Names Ironveil, Meridian Accord and Karsk Pact are OK. 1v1 only for release one. Realistic modern look. iPad first. Longer schedule is fine if it buys fidelity. No lobby service.
 - Still open (not blocking): public play vs. friends only (assumed friends only), and how realistic vs. readable at RTS zoom (assumed: realistic materials and effects, strongly readable silhouettes).
 
-## 8. Working agreements
+## 8. Device check result (2026-12-15, M1 iPad Pro, Safari 27.2)
+- `navigator.gpu` present. Wasm determinism hash matched native Rust and Node/V8 (`7652958560049642147`): first Safari/JavaScriptCore confirmation.
+- 2000 animated instances held a steady 60.0 fps from t=825 s to t=975 s: no thermal throttling seen at this load.
+- Caveat: the screenshot cut off the "Renderer backend" line, so WebGPU vs. WebGL2 fallback is still unconfirmed. Safari reports a desktop-class Mac user agent on iPad. The load is light; the nuke and a 500-unit battle still need their own stress tests.
+
+## 9. Working agreements
 Short time-capped test runs, regular progress updates, small changes via OpenSpec (`openspec/changes/<id>/`), and each milestone ends with something Marton can open and play via a link.

@@ -1,7 +1,7 @@
 // Start menu and end-of-match overlay (no art assets, HU/EN).
 const TXT = {
-  en: { title: 'IRONVEIL', sub: 'Command a base, harvest, build, win.', diff: 'Difficulty', easy: 'Easy', normal: 'Normal', hard: 'Hard', seed: 'Map code', cont: 'Continue saved game', start: 'Start', again: 'Play again', menu: 'Main menu', time: 'Time', lost: 'Your units lost', killed: 'Enemy units destroyed', built: 'Structures built', credits: 'Credits earned', win: 'VICTORY', lose: 'DEFEAT' },
-  hu: { title: 'IRONVEIL', sub: 'Irányíts egy bázist, termelj, építs, győzz.', diff: 'Nehézség', easy: 'Könnyű', normal: 'Normál', hard: 'Nehéz', seed: 'Térképkód', cont: 'Mentett játék folytatása', start: 'Indítás', again: 'Új játék', menu: 'Főmenü', time: 'Idő', lost: 'Elveszett egységeid', killed: 'Megsemmisített ellenséges egységek', built: 'Épített épületek', credits: 'Szerzett kredit', win: 'GYŐZELEM', lose: 'VERESÉG' },
+  en: { title: 'IRONVEIL', sub: 'Command a base, harvest, build, win.', diff: 'Difficulty', easy: 'Easy', normal: 'Normal', hard: 'Hard', seed: 'Map code', cont: 'Continue saved game', start: 'Start', online: 'Online 1v1', again: 'Play again', menu: 'Main menu', time: 'Time', lost: 'Your units lost', killed: 'Enemy units destroyed', built: 'Structures built', credits: 'Credits earned', win: 'VICTORY', lose: 'DEFEAT' },
+  hu: { title: 'IRONVEIL', sub: 'Irányíts egy bázist, termelj, építs, győzz.', diff: 'Nehézség', easy: 'Könnyű', normal: 'Normál', hard: 'Nehéz', seed: 'Térképkód', cont: 'Mentett játék folytatása', start: 'Indítás', online: 'Online 1v1', again: 'Új játék', menu: 'Főmenü', time: 'Idő', lost: 'Elveszett egységeid', killed: 'Megsemmisített ellenséges egységek', built: 'Épített épületek', credits: 'Szerzett kredit', win: 'GYŐZELEM', lose: 'VERESÉG' },
 };
 export const getLang = () => localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const css = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#10151ae8;z-index:20;color:#ece8dc;font-family:-apple-system,system-ui,sans-serif';
@@ -21,10 +21,11 @@ export function showMenu() {
       <div>${['easy', 'normal', 'hard'].map((k, i) => `<button data-d="${i}" style="${btn};${i === diff ? 'outline:3px solid #8fd3c4' : ''}">${t[k]}</button>`).join('')}</div>
       <div style="margin:14px 0 6px">${t.seed}</div><input id="seed" value="${seed}" inputmode="numeric" style="font:inherit;padding:10px;border-radius:8px;border:0;width:130px;font-size:17px">
       ${hasSave ? `<div style="margin-top:14px"><button id="cont" style="${btn};background:#8fd3c4">${t.cont}</button></div>` : ''}
-      <div style="margin-top:22px"><button id="go" style="${btn};font-size:20px;padding:14px 34px">${t.start}</button><button id="lng" style="${btn};background:#39434d;color:#ece8dc">${lang === 'hu' ? 'EN' : 'HU'}</button></div>`;
+      <div style="margin-top:22px"><button id="go" style="${btn};font-size:20px;padding:14px 34px">${t.start}</button><button id="online" style="${btn};background:#8fd3c4">${t.online}</button><button id="lng" style="${btn};background:#39434d;color:#ece8dc">${lang === 'hu' ? 'EN' : 'HU'}</button></div>`;
     inner.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => { diff = Number(b.dataset.d); seed = Number(inner.querySelector('#seed').value) || seed; draw(); }));
     inner.querySelector('#lng').addEventListener('click', () => { seed = Number(inner.querySelector('#seed').value) || seed; lang = lang === 'hu' ? 'en' : 'hu'; localStorage.setItem('ironveil.lang', lang); draw(); });
     inner.querySelector('#cont')?.addEventListener('click', () => { location.search = '?load=1'; });
+    inner.querySelector('#online').addEventListener('click', () => { location.search = '?online'; });
     inner.querySelector('#go').addEventListener('click', () => { const s = Number(inner.querySelector('#seed').value) || seed; location.search = `?diff=${diff}&seed=${s}`; });
   };
   draw();

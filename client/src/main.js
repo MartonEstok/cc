@@ -5,16 +5,19 @@ import { showMenu, showSummary } from './menu.js';
 import { createFx } from './fx.js';
 import { GEO, MATERIAL, KIND_COUNT } from './models.js';
 import { createNuke } from './nuke/index.js';
+import { isOnline, startOnline } from './net/index.js';
 
 const params = new URLSearchParams(location.search);
 const SAVE_KEY = 'ironveil.save';
 const LOADING = params.has('load');
 let SAVED = null;
 if (LOADING) { try { SAVED = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { SAVED = null; } }
-if (!SAVED && !params.has('diff') && !params.has('nuke')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
+// Online 1v1: the lobby resolves when both players are ready (or when a reloaded tab rejoins its match)
+const NET = isOnline() ? await startOnline(import.meta.env.BASE_URL + 'sim.wasm') : null;
+if (!SAVED && !NET && !params.has('diff') && !params.has('nuke')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
 document.body.classList.add('playing');
 const DIFF = SAVED ? SAVED.diff : Math.min(2, Math.max(0, Number(params.get('diff'))));
-const SEED = SAVED ? SAVED.seed : (Number(params.get('seed')) || 1234);
+const SEED = NET ? NET.seed : SAVED ? SAVED.seed : (Number(params.get('seed')) || 1234);
 const hud = document.getElementById('hud');
 const head = [];
 const fpsLines = [];
@@ -43,6 +46,7 @@ const MAP = 256;
 const OFF = (MAP - 1) / 2; // tile (x, y) maps to world (x - OFF, y - OFF)
 const sim = await loadSim(WASM);
 sim.sim_init_skirmish(SEED, 0);
+if (NET) NET.attach(sim); // lockstep + own-side view (commands go to both players; see net/index.js)
 // Save/load: the sim is deterministic, so a save is just seed + difficulty + the command log. Loading replays it.
 const cmdLog = [];
 for (const k of Object.keys(sim)) {
@@ -110,6 +114,7 @@ readState(); prev.set(buf);
 // One instanced mesh per (faction, kind): faction look is baked into the geometry (see models.js)
 const KCAP = Array.from({ length: KIND_COUNT }, (_, k) => [200, 200, 200, 30, 30, 60, 40, 30, 40, 10, 10, 200, 100, 100, 20][k] ?? 20);
 const bucket = [0, 1].map((f) => GEO[f].map((g, k) => { const m = new THREE.InstancedMesh(g, MATERIAL(), KCAP[k]); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; }));
+if (sim.view) bucket.reverse(); // online as the east side: own units (shown as team 0) keep their real faction's look
 const IS_STRUCT = (k) => (k >= 3 && k !== 5 && k < 11) || k === 14 || k === 9 || k === 10 || k === 16 || k === 17;
 const AIR_ALT = (k) => (k === 18 ? 5 : k === 19 ? 8 : 0); // flyers are drawn above the ground
 const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester', 'Power plant', 'Barracks', 'Turret'];
@@ -170,7 +175,7 @@ addBtn('aggr', 0, () => { for (const i of selected) sim.sim_command_stance(cmdTi
 addBtn('rally', 0, () => { rallyMode = !rallyMode; sellMode = false; placing = null; });
 addBtn('box', 0, () => { boxMode = !boxMode; boxBtnState(); });
 const sndBtn = document.createElement('button'); sndBtn.addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); sndBtn.style.opacity = audio.isMuted() ? 0.5 : 1; }); btns.appendChild(sndBtn);
-function saveGame() { if (outcome) return; matchStats.ticks = sim.sim_tick(); try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, seed: SEED, diff: DIFF, tick: sim.sim_tick(), log: cmdLog, stats: matchStats, at: Date.now() })); return true; } catch (e) { return false; } }
+function saveGame() { if (outcome || NET) return; matchStats.ticks = sim.sim_tick(); try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, seed: SEED, diff: DIFF, tick: sim.sim_tick(), log: cmdLog, stats: matchStats, at: Date.now() })); return true; } catch (e) { return false; } }
 const saveBtn = document.createElement('button'); saveBtn.addEventListener('click', () => { audio.initAudio(); audio.click(); saveBtn.textContent = (saveGame() ? '✓ ' : '✗ ') + tr('saved'); setTimeout(() => { saveBtn.textContent = tr('save'); }, 1200); }); btns.appendChild(saveBtn);
 let boxMode = false;
 function boxBtnState() { const d = btnDefs.find((x) => x.key === 'box'); d.b.style.background = boxMode ? '#8fd3c4' : ''; }
@@ -439,7 +444,8 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; if (sim.sim_tick() % 150 === 0) saveGame(); }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); if (sim.sim_step(1) === 0) { simAcc = 0; break; } // 0: online, waiting for the opponent's commands
+    readState(); sfxEvents(); simAcc -= TICK_MS; if (sim.sim_tick() % 150 === 0) saveGame(); }
   const a = simAcc / TICK_MS;
   const fogNow = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   const factories = [0, 0];
@@ -485,7 +491,7 @@ renderer.setAnimationLoop(() => {
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   hbBack.count = hbFill.count = hbN; hbBack.instanceMatrix.needsUpdate = true; hbFill.instanceMatrix.needsUpdate = true; if (hbFill.instanceColor) hbFill.instanceColor.needsUpdate = true;
   updatePings(dt);
-  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; if (outcome) { localStorage.removeItem(SAVE_KEY); matchStats.ticks = sim.sim_tick(); setTimeout(() => showSummary(outcome === 'win', matchStats, SEED, DIFF), 1800); } }
+  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; if (outcome) { localStorage.removeItem(SAVE_KEY); matchStats.ticks = sim.sim_tick(); setTimeout(() => (NET ? NET.end(outcome === 'win') : showSummary(outcome === 'win', matchStats, SEED, DIFF)), 1800); } }
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !REQ[d.key].every((k) => sim.sim_has_structure(0, k)); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);

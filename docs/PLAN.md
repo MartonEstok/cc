@@ -54,7 +54,7 @@ Sim decides timing and damage (deterministic). Renderer plays: warning (siren, m
 | Sandbox limits (headless Chrome ~20 fps, some hosts blocked) | Real perf numbers must be measured on Marton's devices |
 
 ## 7. Decisions so far (Marton, 2026-12-15)
-- Reference device: M1 iPad Pro (16 GB RAM on some models, no more than ~8 GB per tab realistically); WebGPU needs a recent iPadOS, checked in M0.
+- Reference device: M1 iPad Pro; WebGPU in Safari needs a recent iPadOS, checked in M0 along with per-tab memory limits.
 - Names Ironveil, Meridian Accord and Karsk Pact are OK. 1v1 only for release one. Realistic modern look. iPad first. Longer schedule is fine if it buys fidelity. No lobby service.
 - Still open (not blocking): public play vs. friends only (assumed friends only), and how realistic vs. readable at RTS zoom (assumed: realistic materials and effects, strongly readable silhouettes).
 

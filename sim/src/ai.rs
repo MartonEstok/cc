@@ -5,8 +5,10 @@ use data::{BARRACKS, FACTORY, HARVESTER, POWER_PLANT, TECH_LAB, TURRET};
 
 /// Difficulty: 0 easy, 1 normal, 2 hard.
 const THINK_TICKS: [u32; 3] = [45, 30, 15];
-const WAVE_SIZE: [usize; 3] = [14, 10, 8];
-const MAX_TURRETS: [usize; 3] = [0, 2, 4];
+const WAVE_SIZE: [usize; 3] = [14, 10, 10];
+const QUEUE_MAX: [usize; 3] = [2, 2, 3];
+const HARVESTERS: [usize; 3] = [2, 2, 2];
+const MAX_TURRETS: [usize; 3] = [0, 2, 2];
 
 /// Mobile units that can fight (everything except structures and harvesters).
 fn is_army(kind: u8) -> bool {
@@ -63,7 +65,7 @@ impl World {
                     Some(BARRACKS)
                 } else if self.count(team, TURRET) < MAX_TURRETS[lv] {
                     Some(TURRET)
-                } else if lv >= 1 && self.count(team, TECH_LAB) == 0 && credits >= 1500 {
+                } else if lv >= 1 && self.count(team, TECH_LAB) == 0 && credits >= 1200 {
                     Some(TECH_LAB)
                 } else {
                     None
@@ -78,8 +80,8 @@ impl World {
             }
 
             // 2. Production: two harvesters first, then a rotating army mix.
-            if self.queues[team as usize].len() < 2 {
-                let kind = if self.count(team, HARVESTER) + self.queues[team as usize].iter().filter(|q| q.0 == HARVESTER).count() < 2 {
+            if self.queues[team as usize].len() < QUEUE_MAX[lv] {
+                let kind = if self.count(team, HARVESTER) + self.queues[team as usize].iter().filter(|q| q.0 == HARVESTER).count() < HARVESTERS[lv] {
                     HARVESTER
                 } else {
                     let tech = self.has_structure(team, TECH_LAB);
@@ -88,7 +90,15 @@ impl World {
                     self.ai_cycle[team as usize] += 1;
                     if k < 2 && !self.has_structure(team, BARRACKS) { 2 } else { k }
                 };
-                self.push_command(next, Command::Produce { team, kind });
+                // Keep a harvester's worth of cash in reserve while the economy is crippled, otherwise the AI spends
+                // everything on army, loses its harvesters and can never afford a replacement.
+                let alive_h = self.count(team, HARVESTER);
+                let reserve = if alive_h < HARVESTERS[lv].min(2) && kind != HARVESTER { UNITS[HARVESTER as usize].cost } else { 0 };
+                if credits >= UNITS[kind as usize].cost / 4 + reserve || kind == HARVESTER {
+                    self.push_command(next, Command::Produce { team, kind });
+                } else {
+                    self.ai_cycle[team as usize] = self.ai_cycle[team as usize].wrapping_sub(1);
+                }
             }
 
             // 3. Attack waves: when enough idle army units exist, send them all at the nearest enemy structure.
@@ -166,5 +176,48 @@ mod tests {
             }
         }
         eprintln!("AI vs AI: winner {:?} at tick {}", winner, w.tick);
+    }
+
+    /// Balance matrix: the stronger level plays both sides (run with `cargo test -p sim --release balance_matrix -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn balance_matrix() {
+        for (hi, lo) in [(1u8, 0u8), (2, 1), (2, 0)] {
+            let (mut hi_wins, mut games, mut secs) = (0u32, 0u32, 0u32);
+            for seed in 1..=16u64 {
+                let hi_team = (seed % 2) as u8;
+                let mut w = World::new_skirmish(seed * 977);
+                w.set_ai(hi_team, hi);
+                w.set_ai(1 - hi_team, lo);
+                for _ in 0..27000 {
+                    w.step();
+                    let alive = |t: u8| w.entities.iter().any(|e| e.alive && e.team == t && e.kind == FACTORY);
+                    if !alive(0) || !alive(1) {
+                        games += 1;
+                        if alive(hi_team) { hi_wins += 1; }
+                        secs += w.tick / 15;
+                        break;
+                    }
+                }
+            }
+            eprintln!("lvl {hi} beats lvl {lo}: {hi_wins}/{games}, avg {} s", secs / games.max(1));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn trace_hard_vs_easy() {
+        let mut w = World::new_skirmish(3 * 977);
+        w.set_ai(1, 2);
+        w.set_ai(0, 0);
+        for t in 0..9000u32 {
+            w.step();
+            if t % 900 == 0 {
+                let n = |tm: u8, f: &dyn Fn(u8) -> bool| w.entities.iter().filter(|e| e.alive && e.team == tm && f(e.kind)).count();
+                for tm in 0..2u8 {
+                    eprintln!("t{} team{} cr {} army {} harv {} struct {} tech {}", t / 15, tm, w.credits[tm as usize], n(tm, &|k| is_army(k) && !UNITS[k as usize].structure), n(tm, &|k| k == HARVESTER), n(tm, &|k| UNITS[k as usize].structure), n(tm, &|k| k == TECH_LAB));
+                }
+            }
+        }
     }
 }

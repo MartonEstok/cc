@@ -303,6 +303,22 @@ impl World {
 
     /// Advances each team's queue head; credits are spent progressively and production pauses when broke.
     pub(crate) fn run_production(&mut self) {
+        // Recovery rule: a team with a refinery but no harvester and not enough cash for a new one gets a free
+        // harvester every 30 s, so one lost raid can never end the economy for good.
+        if self.tick % 450 == 0 {
+            for team in 0..2usize {
+                let t = team as u8;
+                let broke = self.credits[team] < UNITS[HARVESTER as usize].cost;
+                let none = !self.entities.iter().any(|e| e.alive && e.team == t && e.kind == HARVESTER);
+                if broke && none && self.has_structure(t, REFINERY) {
+                    if let Some(f) = self.entities.iter().find(|e| e.alive && e.team == t && e.kind == FACTORY) {
+                        let (fx, fy) = (f.pos.x.to_int(), f.pos.y.to_int());
+                        let (sx, sy) = self.nearest_open(fx, fy + 3).unwrap_or((fx, fy + 3));
+                        self.entities.push(Entity::spawn(sx, sy, t, HARVESTER));
+                    }
+                }
+            }
+        }
         for team in 0..2usize {
             let Some(&(kind, prog)) = self.queues[team].first() else { continue };
             let d = &UNITS[kind as usize];

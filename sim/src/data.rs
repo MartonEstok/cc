@@ -54,8 +54,10 @@ pub const SCOUT: u8 = 11;
 pub const ARTILLERY: u8 = 12;
 pub const HEAVY_TANK: u8 = 13;
 pub const TECH_LAB: u8 = 14;
+/// Strike uplink: calls in a carpet bombing run (second special weapon, rules in `strike.rs`).
+pub const UPLINK: u8 = 16;
 
-pub const UNITS: [UnitDef; 15] = [
+pub const UNITS: [UnitDef; 17] = [
     unit("rifleman", 100, Fx::ratio(1, 5), 5, 10, 8, 8, Weapon::Bullet, Armor::Infantry, 100, 90, BARRACKS),
     unit("rocketeer", 80, Fx::ratio(9, 50), 7, 10, 40, 30, Weapon::AntiArmor, Armor::Infantry, 200, 150, BARRACKS),
     unit("tank", 400, Fx::ratio(1, 4), 8, 11, 30, 20, Weapon::Shell, Armor::Vehicle, 700, 300, FACTORY),
@@ -72,6 +74,8 @@ pub const UNITS: [UnitDef; 15] = [
     UnitDef { requires: TECH_LAB, ..unit("artillery", 150, Fx::ratio(3, 25), 14, 9, 50, 45, Weapon::Shell, Armor::Vehicle, 900, 360, FACTORY) },
     UnitDef { requires: TECH_LAB, ..unit("heavy tank", 900, Fx::ratio(17, 100), 9, 11, 55, 25, Weapon::Shell, Armor::Vehicle, 1400, 480, FACTORY) },
     building("tech lab", 700, 900, 280, 3, -40, BARRACKS, true),
+    building("reserved", 1, 0, 0, 1, 0, NONE, false), // 15: placeholder, the M1 roster thread replaces it
+    building("strike uplink", 900, 2500, 450, 3, -40, TECH_LAB, true),
 ];
 
 /// Harvesting numbers: ore per tick taken, cargo capacity, credits per ore unit.

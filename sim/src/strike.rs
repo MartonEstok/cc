@@ -3,7 +3,7 @@
 //! Everything here is integer/fixed-point and iterates in index order. The renderer reads the strike
 //! records (`sim_strikes`) and plays its effect as a pure function of (tick - impact, seed).
 use super::*;
-use data::{Armor, INTERCEPTOR, SILO};
+use data::{Armor, INTERCEPTOR, SILO, UPLINK};
 
 /// Silo charge time: 5 minutes at full power (half speed on low power).
 pub const CHARGE_TICKS: u32 = TICK_HZ * 300;
@@ -30,6 +30,30 @@ pub const INTERCEPT_FLIGHT: u32 = TICK_HZ * 2;
 /// Interceptors only engage in the descending half of the flight.
 pub const INTERCEPT_FROM_PERCENT: u32 = 50;
 
+// ---- Carpet strike (strike uplink): a bomber pair lays a line of bombs through the target ----
+/// Uplink charge: 3 minutes at full power.
+pub const CARPET_CHARGE: u32 = TICK_HZ * 180;
+/// Warning before the bombers are committed, then their inbound flight.
+pub const CARPET_PREP: u32 = TICK_HZ * 5;
+pub const CARPET_FLIGHT: u32 = TICK_HZ * 8;
+pub const BOMBS: u32 = 14;
+/// Distance between bombs along the run (tiles) and ticks between impacts.
+pub const BOMB_SPACING: Fx = Fx::ratio(9, 5);
+pub const BOMB_INTERVAL: u32 = 2;
+pub const BOMB_RADIUS: Fx = Fx::ratio(7, 2);
+pub const BOMB_DAMAGE: i32 = 260;
+/// Bomb damage percent by armour (infantry, vehicle, structure).
+pub const BOMB_ARMOR: [i32; 3] = [100, 80, 60];
+
+/// Strike kinds.
+pub const NUKE: u8 = 0;
+pub const CARPET: u8 = 1;
+
+/// Charge needed by a superweapon structure kind.
+pub fn charge_need(kind: u8) -> u32 {
+    if kind == UPLINK { CARPET_CHARGE } else { CHARGE_TICKS }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Phase {
@@ -43,6 +67,7 @@ pub enum Phase {
 
 #[derive(Clone, Debug)]
 pub struct Strike {
+    pub kind: u8, // NUKE or CARPET
     pub team: u8,
     pub silo: u32, // entity index, or u32::MAX for debug strikes
     pub from: Vec2,
@@ -57,6 +82,9 @@ pub struct Strike {
     pub icpt_fire: u32, // tick the interceptor fired
     pub icpt_at: u32,   // tick of interception
     pub seed: u32,      // visual variation seed (drawn from the sim RNG, so identical everywhere)
+    /// Carpet strike: bomb impact points and ticks, fixed at launch.
+    pub bombs: Vec<(Vec2, u32)>,
+    pub bombs_done: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -91,7 +119,8 @@ impl Strikes {
             mix(((i as u64) << 32) | c as u64 | 1 << 63);
         }
         for s in &self.list {
-            mix(((s.phase as u64) << 56) | ((s.team as u64) << 48) | s.impact as u64);
+            mix(((s.phase as u64) << 56) | ((s.team as u64) << 48) | ((s.kind as u64) << 40) | s.impact as u64);
+            mix(s.bombs_done as u64);
             mix(((s.front.0 as u32 as u64) << 32) | s.icpt_at as u64);
             mix(((s.to.x.0 as u32 as u64) << 32) | s.to.y.0 as u32 as u64);
         }
@@ -128,17 +157,21 @@ impl World {
     /// Owner orders a charged silo to launch at tile (x, y).
     pub(crate) fn launch(&mut self, id: u32, x: i32, y: i32) {
         let Some(e) = self.entities.get(id as usize) else { return };
-        if !e.alive || e.kind != SILO || e.build > 0 || self.sw.charge_of(id) < CHARGE_TICKS {
+        if !e.alive || (e.kind != SILO && e.kind != UPLINK) || e.build > 0 || self.sw.charge_of(id) < charge_need(e.kind) {
             return;
         }
         if self.sw.list.iter().any(|s| s.silo == id && s.phase == Phase::Prep) {
             return;
         }
-        let (team, from) = (e.team, e.pos);
+        let (team, from, carpet) = (e.team, e.pos, e.kind == UPLINK);
         if let Some(c) = self.sw.charge.iter_mut().find(|c| c.0 == id) {
             c.1 = 0;
         }
-        self.start_strike(team, id, from, tile_center(x, y), PREP_TICKS, FLIGHT_TICKS);
+        if carpet {
+            self.start_carpet(team, id, from, x, y, CARPET_PREP, CARPET_FLIGHT);
+        } else {
+            self.start_strike(team, id, from, tile_center(x, y), PREP_TICKS, FLIGHT_TICKS);
+        }
     }
 
     /// Test/debug strike: no silo needed, custom countdown and flight time. Still a normal command, so
@@ -157,6 +190,7 @@ impl World {
         let seed = self.rng.next_u64() as u32;
         let launch = self.tick;
         self.sw.list.push(Strike {
+            kind: NUKE,
             team,
             silo,
             from,
@@ -171,7 +205,94 @@ impl World {
             icpt_fire: 0,
             icpt_at: 0,
             seed,
+            bombs: Vec::new(),
+            bombs_done: 0,
         });
+    }
+
+    /// Test carpet strike without an uplink (bombers come from the team's side of the map).
+    pub(crate) fn debug_carpet(&mut self, team: u8, x: i32, y: i32, prep: u32, flight: u32) {
+        let team = team & 1;
+        let from = self
+            .entities
+            .iter()
+            .find(|e| e.alive && e.team == team && UNITS[e.kind as usize].structure)
+            .map_or(tile_center(if team == 0 { 20 } else { W - 20 }, H / 2), |e| e.pos);
+        self.start_carpet(team, u32::MAX, from, x, y, prep, flight.max(1));
+    }
+
+    /// Lays out the bomb line through (x, y) along the approach from `from`; impacts are spaced in time.
+    fn start_carpet(&mut self, team: u8, src: u32, from: Vec2, x: i32, y: i32, prep: u32, flight: u32) {
+        let seed = self.rng.next_u64() as u32;
+        let to = tile_center(x, y);
+        let mut dir = to.sub(from).normalized();
+        if dir.x.0 == 0 && dir.y.0 == 0 {
+            dir = Vec2::new(Fx::ONE, Fx::ZERO);
+        }
+        let perp = Vec2::new(-dir.y, dir.x);
+        let impact = self.tick + prep + flight;
+        let half = Fx::from_int(BOMBS as i32 - 1) / Fx::from_int(2);
+        let mut bombs = Vec::with_capacity(BOMBS as usize);
+        let mut h = seed;
+        for i in 0..BOMBS {
+            h = h.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let jitter = Fx((((h >> 16) & 0xffff) as i32 - 0x8000) * 9 / 5); // -0.9..0.9 tiles sideways
+            let along = (Fx::from_int(i as i32) - half) * BOMB_SPACING;
+            let p = to.add(dir.scale(along)).add(perp.scale(jitter));
+            let p = Vec2::new(p.x.max(Fx::ZERO).min(Fx::from_int(W - 1)), p.y.max(Fx::ZERO).min(Fx::from_int(H - 1)));
+            bombs.push((p, impact + i * BOMB_INTERVAL));
+        }
+        let launch = self.tick;
+        self.sw.list.push(Strike {
+            kind: CARPET,
+            team,
+            silo: src,
+            from,
+            to,
+            launch,
+            liftoff: launch + prep,
+            impact,
+            phase: Phase::Prep,
+            front: Fx::ZERO,
+            hit: Vec::new(),
+            icpt_site: u32::MAX,
+            icpt_fire: 0,
+            icpt_at: 0,
+            seed,
+            bombs,
+            bombs_done: 0,
+        });
+    }
+
+    /// Drops every bomb whose tick has come: radial falloff damage, armour-scaled.
+    fn drop_bombs(&mut self, k: usize) {
+        let now = self.tick;
+        let r2 = (BOMB_RADIUS.0 as i64).pow(2);
+        while (self.sw.list[k].bombs_done as usize) < self.sw.list[k].bombs.len() {
+            let (p, at) = self.sw.list[k].bombs[self.sw.list[k].bombs_done as usize];
+            if at > now {
+                break;
+            }
+            self.sw.list[k].bombs_done += 1;
+            for e in self.entities.iter_mut() {
+                if !e.alive {
+                    continue;
+                }
+                let d = e.pos.sub(p);
+                if d.len2_raw() > r2 {
+                    continue;
+                }
+                let dist = d.len();
+                let base = (BOMB_DAMAGE as i64 * (BOMB_RADIUS - dist).0 as i64 / BOMB_RADIUS.0 as i64) as i32;
+                e.hp -= base * BOMB_ARMOR[UNITS[e.kind as usize].armor as usize] / 100;
+                if e.hp <= 0 {
+                    e.alive = false;
+                }
+            }
+        }
+        if self.sw.list[k].bombs_done as usize >= self.sw.list[k].bombs.len() {
+            self.sw.list[k].phase = Phase::Done;
+        }
     }
 
     /// Per-tick superweapon update: charge silos, reload interceptors, advance strikes, apply radiation.
@@ -182,7 +303,8 @@ impl World {
             let e = &self.entities[i as usize];
             let complete = e.alive && e.build == 0;
             let (team, kind) = (e.team, e.kind);
-            if kind == SILO {
+            if kind == SILO || kind == UPLINK {
+                let need = charge_need(kind);
                 let pos = self.sw.charge.iter().position(|c| c.0 == i);
                 match (complete, pos) {
                     (true, None) => self.sw.charge.push((i, 0)),
@@ -192,7 +314,7 @@ impl World {
                     (true, Some(p)) => {
                         let (g, u) = self.power(team);
                         let busy = self.sw.list.iter().any(|s| s.silo == i && s.phase == Phase::Prep);
-                        if !busy && (u <= g || now % 2 == 0) && self.sw.charge[p].1 < CHARGE_TICKS {
+                        if !busy && (u <= g || now % 2 == 0) && self.sw.charge[p].1 < need {
                             self.sw.charge[p].1 += 1;
                         }
                     }
@@ -223,6 +345,13 @@ impl World {
                         self.sw.list[k].phase = Phase::Flight;
                     }
                 }
+                Phase::Flight if self.sw.list[k].kind == CARPET => {
+                    if now >= self.sw.list[k].impact {
+                        self.sw.list[k].phase = Phase::Blast;
+                        self.drop_bombs(k);
+                    }
+                }
+                Phase::Blast if self.sw.list[k].kind == CARPET => self.drop_bombs(k),
                 Phase::Flight => {
                     let s = &self.sw.list[k];
                     if s.icpt_site != u32::MAX {
@@ -351,6 +480,8 @@ impl World {
                 Some(INTERCEPTOR)
             } else if lv >= 2 && !has(self, SILO) && self.has_structure(team, data::TECH_LAB) && self.credits[team as usize] >= UNITS[SILO as usize].cost + 1500 {
                 Some(SILO)
+            } else if lv >= 1 && !has(self, UPLINK) && self.has_structure(team, data::TECH_LAB) && self.credits[team as usize] >= UNITS[UPLINK as usize].cost + 1000 {
+                Some(UPLINK)
             } else {
                 None
             };
@@ -362,12 +493,20 @@ impl World {
                 }
             }
         }
-        // Fire a charged silo at the best known target (structures weigh more than units).
-        let Some(&(silo, _)) = self.sw.charge.iter().find(|&&(i, c)| c >= CHARGE_TICKS && self.entities[i as usize].team == team) else { return };
+        // Fire a charged silo or uplink at the best known target (structures weigh more than units).
+        let ready: Vec<u32> = self.sw.charge.iter().filter(|&&(i, c)| self.entities[i as usize].team == team && c >= charge_need(self.entities[i as usize].kind)).map(|c| c.0).collect();
+        for silo in ready {
+            self.ai_fire(team, silo, next);
+        }
+    }
+
+    fn ai_fire(&mut self, team: u8, silo: u32, next: u32) {
+        let enemy = team ^ 1;
         if self.sw.list.iter().any(|s| s.silo == silo && s.phase == Phase::Prep) {
             return;
         }
-        let r2 = (BLAST_RADIUS.0 as i64).pow(2);
+        let radius = if self.entities[silo as usize].kind == UPLINK { Fx::from_int(12) } else { BLAST_RADIUS };
+        let r2 = (radius.0 as i64).pow(2);
         let mut best: Option<(i64, i32, i32)> = None;
         for c in self.entities.iter() {
             if !c.alive || c.team != enemy || !UNITS[c.kind as usize].structure || !self.explored_by(team, c.pos.x.to_int(), c.pos.y.to_int()) {
@@ -564,6 +703,69 @@ mod tests {
         assert!(silo, "hard AI never built a silo");
         assert!(launched > 0, "hard AI never launched");
         assert!(w.sw.list.iter().all(|s| s.team == 1));
+    }
+
+    /// Bombs land one after another along the run; nothing is hit before its bomb, far units are untouched.
+    #[test]
+    fn carpet_bombs_in_sequence() {
+        let mut w = World::new(5, 0);
+        let (cx, cy) = (128, 128);
+        w.push_command(0, Command::DebugCarpet { team: 0, x: cx, y: cy, prep: 15, flight: 30 });
+        w.step();
+        let s = w.sw.list[0].clone();
+        assert_eq!((s.kind, s.bombs.len() as u32), (CARPET, BOMBS));
+        // Units on the first and last bomb points, and one well off the line.
+        let pos = |v: Vec2| (v.x.to_int(), v.y.to_int());
+        let mut ids = Vec::new();
+        for p in [pos(s.bombs[0].0), pos(s.bombs[BOMBS as usize - 1].0), (cx, cy + 25)] {
+            let (x, y) = w.nearest_open(p.0, p.1).unwrap();
+            ids.push(w.entities.len());
+            w.entities.push(Entity::spawn(x, y, 1, RIFLEMAN));
+        }
+        let first = s.bombs[0].1;
+        let last = s.bombs[BOMBS as usize - 1].1;
+        assert_eq!(first, s.impact);
+        assert!(last > first + BOMBS);
+        while w.tick < first {
+            w.step();
+            assert!(ids.iter().all(|&i| w.entities[i].hp == 100), "hit before the first bomb");
+        }
+        w.step();
+        let hit_first = w.entities[ids[0]].hp < 100;
+        let last_untouched = w.entities[ids[1]].hp == 100;
+        while w.tick <= last + 1 {
+            w.step();
+        }
+        eprintln!("first {} last {} far {}", w.entities[ids[0]].hp, w.entities[ids[1]].hp, w.entities[ids[2]].hp);
+        assert!(hit_first && last_untouched, "bombs did not land in sequence");
+        assert!(w.entities[ids[1]].hp < 100, "last bomb missed");
+        assert_eq!(w.entities[ids[2]].hp, 100, "unit far off the line was hit");
+        assert_eq!(w.sw.list[0].phase, Phase::Done);
+        assert!(w.sw.zones.is_empty(), "carpet strike left radiation");
+    }
+
+    #[test]
+    fn uplink_charges_and_launches_carpet() {
+        let run = || {
+            let mut w = World::new(5, 0);
+            let (x, y) = w.nearest_open(100, 100).unwrap();
+            let up = w.place_structure(x, y, 0, UPLINK) as u32;
+            w.push_command(1, Command::Launch { id: up, x: 140, y: 100 });
+            // No power plant here: charging runs at half speed.
+            for _ in 0..(CARPET_CHARGE * 2 + 5) {
+                w.step();
+            }
+            assert!(w.sw.list.is_empty(), "launched before charged");
+            assert!(w.sw.charge_of(up) >= CARPET_CHARGE);
+            w.push_command(w.tick + 1, Command::Launch { id: up, x: 140, y: 100 });
+            for _ in 0..(CARPET_PREP + CARPET_FLIGHT + BOMBS * BOMB_INTERVAL + 10) {
+                w.step();
+            }
+            assert_eq!(w.sw.list[0].kind, CARPET);
+            assert_eq!(w.sw.list[0].phase, Phase::Done);
+            w.state_hash()
+        };
+        assert_eq!(run(), run());
     }
 
     #[test]

@@ -42,6 +42,8 @@ pub enum Command {
     Launch { id: u32, x: i32, y: i32 },
     /// Test strike without a silo (debug/preview); `prep` and `flight` in ticks.
     DebugStrike { team: u8, x: i32, y: i32, prep: u32, flight: u32 },
+    /// Test carpet strike without an uplink; `prep` and `flight` in ticks.
+    DebugCarpet { team: u8, x: i32, y: i32, prep: u32, flight: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -473,6 +475,7 @@ impl World {
             }
             Command::Launch { id, x, y } => self.launch(id, x, y),
             Command::DebugStrike { team, x, y, prep, flight } => self.debug_strike(team, x, y, prep, flight),
+            Command::DebugCarpet { team, x, y, prep, flight } => self.debug_carpet(team, x, y, prep, flight),
         }
     }
 
@@ -686,6 +689,35 @@ pub extern "C" fn sim_command_debug_strike(at_tick: u32, team: u32, x: i32, y: i
         w.push_command(at_tick, Command::DebugStrike { team: team as u8, x, y, prep, flight });
     }
 }
+#[no_mangle]
+pub extern "C" fn sim_command_debug_carpet(at_tick: u32, team: u32, x: i32, y: i32, prep: u32, flight: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::DebugCarpet { team: team as u8, x, y, prep, flight });
+    }
+}
+/// Charge needed by structure kind `kind` (silo or uplink).
+#[no_mangle]
+pub extern "C" fn sim_charge_need(kind: u32) -> u32 {
+    strike::charge_need(kind as u8)
+}
+static BOMBS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Bombs of strike `k` as [x, y (raw Q16.16), impact tick] triples; count via sim_strike_bomb_count.
+#[no_mangle]
+pub extern "C" fn sim_strike_bombs(k: u32) -> *const i32 {
+    let w = WORLD.lock().unwrap();
+    let mut m = BOMBS.lock().unwrap();
+    m.clear();
+    if let Some(s) = w.as_ref().and_then(|w| w.sw.list.get(k as usize)) {
+        for (p, t) in &s.bombs {
+            m.extend_from_slice(&[p.x.0, p.y.0, *t as i32]);
+        }
+    }
+    m.as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn sim_strike_bomb_count(k: u32) -> u32 {
+    WORLD.lock().unwrap().as_ref().and_then(|w| w.sw.list.get(k as usize)).map_or(0, |s| s.bombs.len() as u32)
+}
 /// Silo charge in ticks (0 if `id` is not a completed silo); full at `sim_charge_ticks()`.
 #[no_mangle]
 pub extern "C" fn sim_silo_charge(id: u32) -> u32 {
@@ -701,7 +733,7 @@ pub extern "C" fn sim_interceptor_reload(id: u32) -> u32 {
     WORLD.lock().unwrap().as_ref().map_or(0, |w| w.sw.reload.iter().find(|r| r.0 == id).map_or(0, |r| r.1))
 }
 static STRK: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-/// Strikes, 16 ints each: [team, phase, from_x, from_y, to_x, to_y (raw Q16.16), launch, liftoff, impact,
+/// Strikes, 17 ints each (index 16 = kind: 0 nuke, 1 carpet): [team, phase, from_x, from_y, to_x, to_y (raw Q16.16), launch, liftoff, impact,
 /// icpt_fire, icpt_at, icpt_x, icpt_y (raw), seed, silo (-1 none), front (raw)]. Phases: 0 countdown,
 /// 1 flight, 2 blast, 3 done, 4 intercepted, 5 aborted. Count via sim_strike_count.
 #[no_mangle]
@@ -712,7 +744,7 @@ pub extern "C" fn sim_strikes() -> *const i32 {
     if let Some(w) = w.as_ref() {
         for s in &w.sw.list {
             let (ix, iy) = if s.icpt_site != u32::MAX { let p = w.entities[s.icpt_site as usize].pos; (p.x.0, p.y.0) } else { (0, 0) };
-            m.extend_from_slice(&[s.team as i32, s.phase as i32, s.from.x.0, s.from.y.0, s.to.x.0, s.to.y.0, s.launch as i32, s.liftoff as i32, s.impact as i32, s.icpt_fire as i32, s.icpt_at as i32, ix, iy, s.seed as i32, s.silo as i32, s.front.0]);
+            m.extend_from_slice(&[s.team as i32, s.phase as i32, s.from.x.0, s.from.y.0, s.to.x.0, s.to.y.0, s.launch as i32, s.liftoff as i32, s.impact as i32, s.icpt_fire as i32, s.icpt_at as i32, ix, iy, s.seed as i32, s.silo as i32, s.front.0, s.kind as i32]);
         }
     }
     m.as_ptr()

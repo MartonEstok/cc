@@ -1,7 +1,7 @@
 //! Headless replay runner. Usage: headless <replay.txt> [--verify]
 //! Format (text, one item per line): `seed N`, `entities N`, `ticks N`, `cmd TICK ID X Y` (X,Y raw Q16.16),
 //! and, written by this tool, `hash TICK HEX` lines. With --verify the stored hashes must match.
-//! Optional: `scenario skirmish` (two bases), `ai TEAM LEVEL`, `strike TICK TEAM X Y PREP FLIGHT` (debug nuke).
+//! Optional: `scenario skirmish` (two bases), `ai TEAM LEVEL`, `strike TICK TEAM X Y PREP FLIGHT` (debug nuke), `carpet ...` (same fields, carpet strike).
 use sim::{replay::{Replay, Setup}, Command};
 use std::{env, fs, process};
 
@@ -24,6 +24,7 @@ fn main() {
             "scenario" => setup.skirmish = p[1] == "skirmish",
             "ai" => setup.ai.push((p[1].parse().unwrap(), p[2].parse().unwrap())),
             "strike" => cmds.push((p[1].parse().unwrap(), Command::DebugStrike { team: p[2].parse().unwrap(), x: p[3].parse().unwrap(), y: p[4].parse().unwrap(), prep: p[5].parse().unwrap(), flight: p[6].parse().unwrap() })),
+            "carpet" => cmds.push((p[1].parse().unwrap(), Command::DebugCarpet { team: p[2].parse().unwrap(), x: p[3].parse().unwrap(), y: p[4].parse().unwrap(), prep: p[5].parse().unwrap(), flight: p[6].parse().unwrap() })),
             "hash" => expected.push((p[1].parse().unwrap(), u64::from_str_radix(p[2], 16).unwrap())),
             other => panic!("unknown line: {other}"),
         }

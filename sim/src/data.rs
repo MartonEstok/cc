@@ -1,10 +1,12 @@
-//! Static unit data (M1 slice). Later this moves to data files; keep numbers here balanced by test, not by feel.
+//! Static game data (M1 slice). Later this moves to data files; keep numbers balanced by test, not by feel.
 use crate::fixed::Fx;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Weapon { Bullet = 0, Shell = 1, AntiArmor = 2 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Armor { Infantry = 0, Vehicle = 1, Structure = 2 }
+
+pub const NONE: u8 = 255;
 
 pub struct UnitDef {
     pub name: &'static str,
@@ -18,26 +20,42 @@ pub struct UnitDef {
     pub armor: Armor,
     pub cost: i32,
     pub build_ticks: u32,
-    pub producible: bool,
+    pub producible: bool,  // units made in a production structure
     pub structure: bool,
-    pub footprint: i32, // structures: square size in tiles (0 for units)
+    pub buildable: bool,   // structures the player may place
+    pub footprint: i32,    // structures: square size in tiles
+    pub power: i32,        // + generated, - consumed (completed structures only)
+    pub requires: u8,      // kind that must exist (completed) to build/produce this
+    pub produced_at: u8,   // units: kind of structure that produces it
 }
 
 pub const RIFLEMAN: u8 = 0;
 pub const ROCKETEER: u8 = 1;
 pub const TANK: u8 = 2;
-
 pub const REFINERY: u8 = 3;
 pub const FACTORY: u8 = 4;
 pub const HARVESTER: u8 = 5;
+pub const POWER_PLANT: u8 = 6;
+pub const BARRACKS: u8 = 7;
+pub const TURRET: u8 = 8;
 
-pub const UNITS: [UnitDef; 6] = [
-    UnitDef { name: "rifleman", hp: 100, speed: Fx::ratio(1, 5), range: Fx::from_int(5), vision: Fx::from_int(10), damage: 8, cooldown: 8, weapon: Weapon::Bullet, armor: Armor::Infantry, cost: 100, build_ticks: 90, producible: true, structure: false, footprint: 0 },
-    UnitDef { name: "rocketeer", hp: 80, speed: Fx::ratio(9, 50), range: Fx::from_int(7), vision: Fx::from_int(10), damage: 40, cooldown: 30, weapon: Weapon::AntiArmor, armor: Armor::Infantry, cost: 200, build_ticks: 150, producible: true, structure: false, footprint: 0 },
-    UnitDef { name: "tank", hp: 400, speed: Fx::ratio(1, 4), range: Fx::from_int(8), vision: Fx::from_int(11), damage: 30, cooldown: 20, weapon: Weapon::Shell, armor: Armor::Vehicle, cost: 700, build_ticks: 300, producible: true, structure: false, footprint: 0 },
-    UnitDef { name: "refinery", hp: 1000, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost: 1500, build_ticks: 0, producible: false, structure: true, footprint: 3 },
-    UnitDef { name: "factory", hp: 1200, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost: 2000, build_ticks: 0, producible: false, structure: true, footprint: 3 },
-    UnitDef { name: "harvester", hp: 300, speed: Fx::ratio(3, 20), range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Vehicle, cost: 800, build_ticks: 300, producible: true, structure: false, footprint: 0 },
+const fn unit(name: &'static str, hp: i32, speed: Fx, range: i32, vision: i32, damage: i32, cooldown: u16, weapon: Weapon, armor: Armor, cost: i32, build_ticks: u32, produced_at: u8) -> UnitDef {
+    UnitDef { name, hp, speed, range: Fx::from_int(range), vision: Fx::from_int(vision), damage, cooldown, weapon, armor, cost, build_ticks, producible: true, structure: false, buildable: false, footprint: 0, power: 0, requires: NONE, produced_at }
+}
+const fn building(name: &'static str, hp: i32, cost: i32, build_ticks: u32, footprint: i32, power: i32, requires: u8, buildable: bool) -> UnitDef {
+    UnitDef { name, hp, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost, build_ticks, producible: false, structure: true, buildable, footprint, power, requires, produced_at: NONE }
+}
+
+pub const UNITS: [UnitDef; 9] = [
+    unit("rifleman", 100, Fx::ratio(1, 5), 5, 10, 8, 8, Weapon::Bullet, Armor::Infantry, 100, 90, BARRACKS),
+    unit("rocketeer", 80, Fx::ratio(9, 50), 7, 10, 40, 30, Weapon::AntiArmor, Armor::Infantry, 200, 150, BARRACKS),
+    unit("tank", 400, Fx::ratio(1, 4), 8, 11, 30, 20, Weapon::Shell, Armor::Vehicle, 700, 300, FACTORY),
+    building("refinery", 1000, 1500, 0, 3, -30, NONE, false),
+    building("factory", 1200, 2000, 0, 3, -30, NONE, false),
+    UnitDef { speed: Fx::ratio(3, 20), vision: Fx::from_int(8), ..unit("harvester", 300, Fx::ZERO, 0, 8, 0, 0, Weapon::Bullet, Armor::Vehicle, 800, 300, FACTORY) },
+    building("power plant", 600, 600, 240, 3, 100, FACTORY, true),
+    building("barracks", 800, 500, 200, 3, -20, POWER_PLANT, true),
+    UnitDef { range: Fx::from_int(8), vision: Fx::from_int(10), damage: 20, cooldown: 15, weapon: Weapon::Shell, ..building("turret", 500, 400, 150, 1, -10, BARRACKS, true) },
 ];
 
 /// Harvesting numbers: ore per tick taken, cargo capacity, credits per ore unit.
@@ -45,6 +63,10 @@ pub const HARVEST_RATE: i32 = 1;
 pub const CARGO_CAP: i32 = 100;
 pub const CREDITS_PER_ORE: i32 = 2;
 pub const START_CREDITS: i32 = 1000;
+/// New structures must be within this many tiles of an existing completed own structure.
+pub const BASE_RADIUS: i32 = 16;
+/// Percent of cost refunded when selling.
+pub const SELL_PERCENT: i32 = 50;
 
 /// Projectile speed in tiles per tick by weapon (Bullet, Shell, AntiArmor).
 pub const PROJ_SPEED: [Fx; 3] = [Fx::ratio(3, 2), Fx::ratio(4, 5), Fx::ratio(3, 5)];

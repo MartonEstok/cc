@@ -74,7 +74,8 @@ scene.add(sun); scene.add(sun.target);
 // ---- Skirmish: player (amber, west) vs scripted opponent (teal, east), all state lives in the Wasm sim ----
 const CAP = 900;
 const buf = new Float32Array(CAP * 2), prev = new Float32Array(CAP * 2);
-const meta = new Int32Array(CAP * 6);
+const ST = 7; // ints per entity in the sim's meta buffer
+const meta = new Int32Array(CAP * ST);
 let N = 0;
 function readState() {
   const n = sim.sim_count();
@@ -82,13 +83,14 @@ function readState() {
     sim.positions(buf); for (let i = N; i < n; i++) { prev[i * 2] = buf[i * 2]; prev[i * 2 + 1] = buf[i * 2 + 1]; }
   }
   N = n; sim.positions(buf);
-  meta.set(new Int32Array(sim.memory.buffer, sim.sim_meta(), N * 6));
+  meta.set(new Int32Array(sim.memory.buffer, sim.sim_meta(), N * ST));
 }
 readState(); prev.set(buf);
 const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.35 }), CAP);
 inst.castShadow = true; inst.frustumCulled = false;
 const TEAM = [new THREE.Color(0xd9822b), new THREE.Color(0x3f9a98)];
-const KIND_SCALE = [[0.9, 1.4, 0.9], [1.0, 1.5, 1.0], [2.0, 1.1, 3.2], [3.2, 2.2, 3.2], [3.4, 3.0, 3.4], [1.7, 1.3, 2.8]];
+const KIND_SCALE = [[0.9, 1.4, 0.9], [1.0, 1.5, 1.0], [2.0, 1.1, 3.2], [3.2, 2.2, 3.2], [3.4, 3.0, 3.4], [1.7, 1.3, 2.8], [3.0, 1.6, 3.0], [3.2, 2.0, 3.2], [1.2, 1.8, 1.2]];
+const IS_STRUCT = (k) => k >= 3 && k !== 5;
 const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester'];
 const selected = new Set();
 scene.add(inst);
@@ -96,7 +98,7 @@ const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
 const cmdTick = () => sim.sim_tick() + 1;
-const isArmy = (i) => meta[i * 6 + 1] <= 2 && meta[i * 6 + 3];
+const isArmy = (i) => meta[i * ST + 1] <= 2 && meta[i * ST + 3];
 
 // Placeholder opponent (the real deterministic AI is the separate add-skirmish-ai change): produce units, attack in waves.
 const aiKinds = [0, 1, 2, 0, 2, 1];
@@ -104,7 +106,7 @@ let aiStep = 0;
 function aiThink() {
   const t = sim.sim_tick();
   if (t % 300 === 150 && sim.sim_credits(1) > 300) sim.sim_command_produce(cmdTick(), 1, aiKinds[aiStep++ % aiKinds.length]);
-  if (t % 1800 === 1700) for (let i = 0; i < N; i++) if (meta[i * 6] === 1 && isArmy(i)) sim.sim_command_attack_move(cmdTick(), i, 45, 135 + (i % 7));
+  if (t % 1800 === 1700) for (let i = 0; i < N; i++) if (meta[i * ST] === 1 && isArmy(i)) sim.sim_command_attack_move(cmdTick(), i, 45, 135 + (i % 7));
 }
 // Player controls: produce buttons, select army, tap ground to attack-move
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
@@ -113,12 +115,35 @@ addBtn('Rifleman 100', () => sim.sim_command_produce(cmdTick(), 0, 0));
 addBtn('Rocketeer 200', () => sim.sim_command_produce(cmdTick(), 0, 1));
 addBtn('Tank 700', () => sim.sim_command_produce(cmdTick(), 0, 2));
 addBtn('Harvester 800', () => sim.sim_command_produce(cmdTick(), 0, 5));
-addBtn('Select army', () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * 6] === 0 && isArmy(i)) selected.add(i); });
+addBtn('Barracks 500', () => startPlace(7));
+addBtn('Power plant 600', () => startPlace(6));
+addBtn('Turret 400', () => startPlace(8));
+addBtn('Sell', () => { sellMode = !sellMode; placing = null; });
+addBtn('Select army', () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
 addBtn('Clear', () => selected.clear());
+// Placement (tap to move the ghost, confirm with the green button) and sell mode
+const FOOT = { 6: 3, 7: 3, 8: 1 };
+let placing = null, ghost = null, sellMode = false;
+const ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.45 }));
+ghostMesh.visible = false; scene.add(ghostMesh);
+const confirmBar = document.createElement('div'); confirmBar.style.cssText = 'display:none;gap:6px'; confirmBar.style.flexWrap = 'wrap';
+btns.parentNode.insertBefore(confirmBar, btns);
+function addConfirm(label, fn) { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'padding:12px 16px;font-size:16px;margin:0 6px 0 0'; b.addEventListener('click', fn); confirmBar.appendChild(b); return b; }
+const okBtn = addConfirm('Place', () => { if (placing !== null && ghost && sim.sim_can_place(0, placing, ghost[0], ghost[1])) { sim.sim_command_build(cmdTick(), 0, placing, ghost[0], ghost[1]); placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; } });
+addConfirm('Cancel', () => { placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; });
+function startPlace(kind) { placing = kind; sellMode = false; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'flex'; }
+function setGhost(tx, ty) {
+  ghost = [Math.round(tx), Math.round(ty)];
+  const f = FOOT[placing], ok = sim.sim_can_place(0, placing, ghost[0], ghost[1]);
+  ghostMesh.material.color.set(ok ? 0x55ff77 : 0xff5555);
+  ghostMesh.scale.set(f, 2, f);
+  ghostMesh.position.set(ghost[0] - OFF, Math.max(height(ghost[0], ghost[1]), 0) + 1, ghost[1] - OFF);
+  ghostMesh.visible = true;
+}
 function orderSelected(tx, ty) {
   let k = 0;
   for (const i of selected) {
-    if (!meta[i * 6 + 3]) { selected.delete(i); continue; }
+    if (!meta[i * ST + 3]) { selected.delete(i); continue; }
     sim.sim_command_attack_move(cmdTick(), i, tx + ((k % 5) - 2) * 2, ty + (((k / 5) | 0) % 5 - 2) * 2); k++;
   }
 }
@@ -127,9 +152,16 @@ function tapAt(clientX, clientY) {
   ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1), cam);
   const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
   const tx = hit.point.x + OFF, ty = hit.point.z + OFF;
+  if (placing !== null) { setGhost(tx, ty); return; }
+  if (sellMode) { // sell the nearest own structure within 2.5 tiles
+    let bi = -1, bd2 = 2.5;
+    for (let i = 0; i < N; i++) { if (meta[i * ST] !== 0 || !meta[i * ST + 3] || !IS_STRUCT(meta[i * ST + 1])) continue; const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd2) { bd2 = d; bi = i; } }
+    if (bi >= 0) { sim.sim_command_sell(cmdTick(), bi); sellMode = false; }
+    return;
+  }
   let best = -1, bd = 2.5; // select own non-structure unit within 2.5 tiles of the tap
   for (let i = 0; i < N; i++) {
-    if (meta[i * 6] !== 0 || !meta[i * 6 + 3] || meta[i * 6 + 1] === 3 || meta[i * 6 + 1] === 4) continue;
+    if (meta[i * ST] !== 0 || !meta[i * ST + 3] || IS_STRUCT(meta[i * ST + 1])) continue;
     const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd) { bd = d; best = i; }
   }
   if (best >= 0) { selected.has(best) ? selected.delete(best) : selected.add(best); }
@@ -169,8 +201,8 @@ let outcome = '';
 
 // ---- RTS camera: mouse (left-drag pan, right-drag rotate, wheel zoom) and touch (1-finger pan, 2-finger pinch/rotate) ----
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 900);
-const target = new THREE.Vector3(60, 0, 128); // in tile coords
-let yaw = 0.6, pitch = 0.95, dist = 120;
+const target = new THREE.Vector3(48, 0, 130); // in tile coords
+let yaw = 0.6, pitch = 0.95, dist = 60;
 function updateCam() {
   target.x = Math.min(Math.max(target.x, 0), MAP); target.z = Math.min(Math.max(target.z, 0), MAP);
   target.y = Math.max(height(target.x, target.z), 0);
@@ -222,14 +254,16 @@ renderer.setAnimationLoop(() => {
   const a = simAcc / TICK_MS;
   const factories = [0, 0];
   for (let i = 0; i < N; i++) {
-    const team = meta[i * 6], kind = meta[i * 6 + 1], ok = meta[i * 6 + 3];
+    const team = meta[i * ST], kind = meta[i * ST + 1], ok = meta[i * ST + 3];
     if (!ok) { dummy.scale.set(0, 0, 0); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); continue; }
-    if (kind === 4) factories[team]++;
+    if (kind === 4 && meta[i * ST + 6] === 100) factories[team]++;
     const x = prev[i * 2] + (buf[i * 2] - prev[i * 2]) * a, z = prev[i * 2 + 1] + (buf[i * 2 + 1] - prev[i * 2 + 1]) * a;
     const dx = buf[i * 2] - prev[i * 2], dz = buf[i * 2 + 1] - prev[i * 2 + 1];
     const sc = KIND_SCALE[kind];
-    dummy.scale.set(sc[0], sc[1], sc[2]);
-    dummy.position.set(x - OFF, Math.max(height(x, z), 0) + sc[1] / 2, z - OFF);
+    const bp = meta[i * ST + 6] / 100; // construction progress for structures
+    const hs = IS_STRUCT(kind) ? sc[1] * (0.25 + 0.75 * bp) : sc[1];
+    dummy.scale.set(sc[0], hs, sc[2]);
+    dummy.position.set(x - OFF, Math.max(height(x, z), 0) + hs / 2, z - OFF);
     if (dx || dz) dummy.rotation.y = Math.atan2(dx, dz);
     dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
     const col = TEAM[team].clone(); if (selected.has(i)) col.lerp(new THREE.Color(0xffffff), 0.55);
@@ -238,8 +272,9 @@ renderer.setAnimationLoop(() => {
   inst.count = N;
   inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'VICTORY: enemy factory destroyed'; else if (!factories[0]) outcome = 'DEFEAT: your factory was destroyed'; }
+  const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
-  stats.textContent = `Credits ${sim.sim_credits(0)}   Enemy ${sim.sim_credits(1)}\nQueue ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   Selected ${selected.size}\n${outcome}`;
+  stats.textContent = `Credits ${sim.sim_credits(0)}   Enemy ${sim.sim_credits(1)}   Power ${use}/${gen}${use > gen ? ' LOW' : ''}\n${placing !== null ? 'Tap ground to position, then Place. ' : ''}${sellMode ? 'Tap a building to sell. ' : ''}Queue ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   Selected ${selected.size}\n${outcome}`;
   drawProjectiles();
   if (now - oreT > 500) { refreshOre(); oreT = now; }
   updateCam();

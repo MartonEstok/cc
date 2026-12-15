@@ -25,6 +25,9 @@ pub enum Command {
     Attack { id: u32, target: u32 },
     /// Queue a unit of `kind` for `team` at its first factory.
     Produce { team: u8, kind: u8 },
+    /// Place a structure (cost charged up front, completes after its build time).
+    Build { team: u8, kind: u8, x: i32, y: i32 },
+    Sell { id: u32 },
     Stop { id: u32 },
 }
 
@@ -43,6 +46,8 @@ pub struct Entity {
     pub fired_at: i32, // target index fired at this tick, or -1 (render hint, not hashed)
     pub cargo: i32,
     pub hstate: u8, // harvester: 0 decide, 1 to ore, 2 harvesting, 3 to refinery
+    pub build: u32, // structures: construction ticks remaining (0 = complete)
+    pub freed: bool, // structure footprint already released
 }
 
 #[derive(Clone, Debug)]
@@ -85,6 +90,8 @@ impl Entity {
             fired_at: -1,
             cargo: 0,
             hstate: 0,
+            build: 0,
+            freed: false,
         }
     }
 }
@@ -180,6 +187,10 @@ impl World {
             if !self.entities[i].alive {
                 continue;
             }
+            if self.entities[i].build > 0 {
+                self.entities[i].build -= 1;
+                continue; // under construction: inert
+            }
             if self.entities[i].cd > 0 {
                 self.entities[i].cd -= 1;
             }
@@ -213,6 +224,7 @@ impl World {
         }
         self.separate();
         self.update_projectiles();
+        self.release_dead_footprints();
         self.run_production();
         self.tick += 1;
     }
@@ -397,6 +409,8 @@ impl World {
                 self.order_move(id, x, y, matches!(c, Command::AttackMove { .. }));
             }
             Command::Produce { team, kind } => self.enqueue(team, kind),
+            Command::Build { team, kind, x, y } => self.build_structure(team, kind, x, y),
+            Command::Sell { id } => self.sell(id),
             Command::Stop { id } => {
                 if let Some(e) = self.entities.get_mut(id as usize) {
                     e.goal = None;
@@ -432,6 +446,7 @@ impl World {
             feed(e.hp as u32 as u64);
             feed(((e.team as u64) << 24) | ((e.kind as u64) << 16) | ((e.alive as u64) << 8) | e.cd as u64);
             feed(((e.cargo as u64) << 8) | e.hstate as u64);
+            feed(e.build as u64);
         }
         h
     }
@@ -490,6 +505,31 @@ pub extern "C" fn sim_queue(team: u32) -> i32 {
         }
     })
 }
+#[no_mangle]
+pub extern "C" fn sim_command_build(at_tick: u32, team: u32, kind: u32, x: i32, y: i32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Build { team: team as u8, kind: kind as u8, x, y });
+    }
+}
+#[no_mangle]
+pub extern "C" fn sim_command_sell(at_tick: u32, id: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Sell { id });
+    }
+}
+/// Placement preview: 1 if the structure could be placed now, 0 otherwise (read-only).
+#[no_mangle]
+pub extern "C" fn sim_can_place(team: u32, kind: u32, x: i32, y: i32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.can_place(team as u8, kind as u8, x, y) as i32)
+}
+/// Power for a team: generated * 10000 + consumed (both capped at 9999).
+#[no_mangle]
+pub extern "C" fn sim_power(team: u32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| {
+        let (g, u) = w.power(team as u8);
+        g.min(9999) * 10000 + u.min(9999)
+    })
+}
 static PROJ: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 /// Projectiles as [x, y, weapon] triples (x,y raw Q16.16); returns pointer, count via sim_proj_count.
 #[no_mangle]
@@ -509,7 +549,7 @@ pub extern "C" fn sim_proj_count() -> u32 {
     WORLD.lock().unwrap().as_ref().map_or(0, |w| w.projectiles.len() as u32)
 }
 static META: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-/// Per entity 6 ints: [team, kind, hp_percent, alive, fired_at(-1 none), cargo]. Pointer valid until next call.
+/// Per entity 7 ints: [team, kind, hp_percent, alive, fired_at(-1 none), cargo, build_percent]. Pointer valid until next call.
 #[no_mangle]
 pub extern "C" fn sim_meta() -> *const i32 {
     let w = WORLD.lock().unwrap();
@@ -518,7 +558,8 @@ pub extern "C" fn sim_meta() -> *const i32 {
     if let Some(w) = w.as_ref() {
         for e in &w.entities {
             let max = UNITS[e.kind as usize].hp;
-            m.extend_from_slice(&[e.team as i32, e.kind as i32, (e.hp.max(0) * 100 / max), e.alive as i32, e.fired_at, e.cargo]);
+            let bp = if e.build > 0 { 100 - (e.build as i32 * 100 / UNITS[e.kind as usize].build_ticks.max(1) as i32) } else { 100 };
+            m.extend_from_slice(&[e.team as i32, e.kind as i32, (e.hp.max(0) * 100 / max), e.alive as i32, e.fired_at, e.cargo, bp]);
         }
     }
     m.as_ptr()
@@ -719,7 +760,7 @@ mod tests {
         }
         eprintln!("avg tick cost, 300 units: {} us", t.elapsed().as_micros() / 600);
     }
-    const GOLDEN: u64 = 17199631219143558001;
+    const GOLDEN: u64 = 3033135424801429425;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

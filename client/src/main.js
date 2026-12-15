@@ -1,8 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { determinismCheck, loadSim } from './sim.js';
 import * as audio from './audio.js';
+import { showMenu, showSummary } from './menu.js';
 import { GEO, MATERIAL, KIND_COUNT } from './models.js';
 
+const params = new URLSearchParams(location.search);
+if (!params.has('diff')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
+document.body.classList.add('playing');
+const DIFF = Math.min(2, Math.max(0, Number(params.get('diff'))));
+const SEED = Number(params.get('seed')) || 1234;
 const hud = document.getElementById('hud');
 const head = [];
 const fpsLines = [];
@@ -30,7 +36,7 @@ renderer.shadowMap.enabled = true;
 const MAP = 256;
 const OFF = (MAP - 1) / 2; // tile (x, y) maps to world (x - OFF, y - OFF)
 const sim = await loadSim(WASM);
-sim.sim_init_skirmish(1234, 0);
+sim.sim_init_skirmish(SEED, 0);
 const hts = new Int32Array(sim.memory.buffer, sim.sim_heights(), MAP * MAP).slice(); // 1/1000 tile
 function height(x, y) { // bilinear, tile coords, world units
   x = Math.min(Math.max(x, 0), MAP - 1.001); y = Math.min(Math.max(y, 0), MAP - 1.001);
@@ -105,7 +111,7 @@ let simAcc = 0, lastT = performance.now();
 const cmdTick = () => sim.sim_tick() + 1;
 const isArmy = (i) => (meta[i * ST + 1] <= 2 || (meta[i * ST + 1] >= 11 && meta[i * ST + 1] <= 13)) && meta[i * ST + 3];
 
-const AI_LEVEL = 1;
+const AI_LEVEL = DIFF;
 sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the teal base
 // Player controls: produce buttons, select army, tap ground to attack-move
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
@@ -260,6 +266,8 @@ function pushBar(x, y, z, w, pct) {
 }
 const BAR_H = [1.7, 1.9, 2.0, 3.6, 4.0, 2.2, 3.4, 3.6, 2.4, 4, 4, 1.5, 2.4, 2.4, 3.8];
 // Sound effects from sim events (positional volume falls off with distance from the camera focus)
+const matchStats = { ticks: 0, killed: 0, lost: 0, built: 0, earned: 0 };
+let lastCredits = sim.sim_credits(0);
 const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
 function sfxEvents() {
   const near = (i) => Math.max(0, 1 - Math.hypot(buf[i * 2] - target.x, buf[i * 2 + 1] - target.z) / (dist * 1.8 + 20));
@@ -267,12 +275,14 @@ function sfxEvents() {
   for (let i = 0; i < N; i++) {
     const o = i * ST, f = meta[o + 4];
     if (f >= 0) { const w = meta[o + 1] === 2 || meta[o + 1] === 8 ? 1 : meta[o + 1] === 1 ? 2 : 0; audio.shot(w, near(i)); }
+    if (i < prevCount.n && wasAlive[i] && !meta[o + 3] && !IS_STRUCT(meta[o + 1])) { if (meta[o] === 1) matchStats.killed++; else matchStats.lost++; }
     if (i < prevCount.n && wasAlive[i] && !meta[o + 3]) audio.boom(IS_STRUCT(meta[o + 1]) ? 2 : 0.6, near(i));
     if (meta[o] === 0 && IS_STRUCT(meta[o + 1]) && i < prevCount.n && meta[o + 2] < lastHp[i] - 1 && meta[o + 3]) hit = true;
     wasAlive[i] = meta[o + 3]; lastHp[i] = meta[o + 2];
   }
   if (hit) audio.alert();
-  if (N > prevCount.n) { for (let i = prevCount.n; i < N; i++) if (meta[i * ST] === 0) audio.chime(); }
+  if (N > prevCount.n) { for (let i = prevCount.n; i < N; i++) if (meta[i * ST] === 0) { audio.chime(); if (IS_STRUCT(meta[i * ST + 1])) matchStats.built++; } }
+  const cr = sim.sim_credits(0); if (cr > lastCredits) matchStats.earned += cr - lastCredits; lastCredits = cr;
   prevCount.n = N;
 }
 // Minimap (tap to move the camera)
@@ -319,6 +329,7 @@ let outcome = '';
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 900);
 const target = new THREE.Vector3(48, 0, 130); // in tile coords
 let yaw = 0.6, pitch = 0.95, dist = 60;
+for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && meta[i * ST + 1] === 4) { target.x = buf[i * 2]; target.z = buf[i * 2 + 1]; break; } // start on the player's factory
 function updateCam() {
   target.x = Math.min(Math.max(target.x, 0), MAP); target.z = Math.min(Math.max(target.z, 0), MAP);
   target.y = Math.max(height(target.x, target.z), 0);
@@ -403,7 +414,7 @@ renderer.setAnimationLoop(() => {
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   hbBack.count = hbFill.count = hbN; hbBack.instanceMatrix.needsUpdate = true; hbFill.instanceMatrix.needsUpdate = true; if (hbFill.instanceColor) hbFill.instanceColor.needsUpdate = true;
   updatePings(dt);
-  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
+  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; if (outcome) { matchStats.ticks = sim.sim_tick(); setTimeout(() => showSummary(outcome === 'win', matchStats, SEED, DIFF), 1800); } }
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !REQ[d.key].every((k) => sim.sim_has_structure(0, k)); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);

@@ -17,17 +17,34 @@ pub struct UnitDef {
     pub weapon: Weapon,
     pub armor: Armor,
     pub cost: i32,
+    pub build_ticks: u32,
+    pub producible: bool,
+    pub structure: bool,
+    pub footprint: i32, // structures: square size in tiles (0 for units)
 }
 
 pub const RIFLEMAN: u8 = 0;
 pub const ROCKETEER: u8 = 1;
 pub const TANK: u8 = 2;
 
-pub const UNITS: [UnitDef; 3] = [
-    UnitDef { name: "rifleman", hp: 100, speed: Fx::ratio(1, 5), range: Fx::from_int(5), vision: Fx::from_int(10), damage: 8, cooldown: 8, weapon: Weapon::Bullet, armor: Armor::Infantry, cost: 100 },
-    UnitDef { name: "rocketeer", hp: 80, speed: Fx::ratio(9, 50), range: Fx::from_int(7), vision: Fx::from_int(10), damage: 40, cooldown: 30, weapon: Weapon::AntiArmor, armor: Armor::Infantry, cost: 200 },
-    UnitDef { name: "tank", hp: 400, speed: Fx::ratio(1, 4), range: Fx::from_int(8), vision: Fx::from_int(11), damage: 30, cooldown: 20, weapon: Weapon::Shell, armor: Armor::Vehicle, cost: 700 },
+pub const REFINERY: u8 = 3;
+pub const FACTORY: u8 = 4;
+pub const HARVESTER: u8 = 5;
+
+pub const UNITS: [UnitDef; 6] = [
+    UnitDef { name: "rifleman", hp: 100, speed: Fx::ratio(1, 5), range: Fx::from_int(5), vision: Fx::from_int(10), damage: 8, cooldown: 8, weapon: Weapon::Bullet, armor: Armor::Infantry, cost: 100, build_ticks: 90, producible: true, structure: false, footprint: 0 },
+    UnitDef { name: "rocketeer", hp: 80, speed: Fx::ratio(9, 50), range: Fx::from_int(7), vision: Fx::from_int(10), damage: 40, cooldown: 30, weapon: Weapon::AntiArmor, armor: Armor::Infantry, cost: 200, build_ticks: 150, producible: true, structure: false, footprint: 0 },
+    UnitDef { name: "tank", hp: 400, speed: Fx::ratio(1, 4), range: Fx::from_int(8), vision: Fx::from_int(11), damage: 30, cooldown: 20, weapon: Weapon::Shell, armor: Armor::Vehicle, cost: 700, build_ticks: 300, producible: true, structure: false, footprint: 0 },
+    UnitDef { name: "refinery", hp: 1000, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost: 1500, build_ticks: 0, producible: false, structure: true, footprint: 3 },
+    UnitDef { name: "factory", hp: 1200, speed: Fx::ZERO, range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Structure, cost: 2000, build_ticks: 0, producible: false, structure: true, footprint: 3 },
+    UnitDef { name: "harvester", hp: 300, speed: Fx::ratio(3, 20), range: Fx::ZERO, vision: Fx::from_int(8), damage: 0, cooldown: 0, weapon: Weapon::Bullet, armor: Armor::Vehicle, cost: 800, build_ticks: 300, producible: true, structure: false, footprint: 0 },
 ];
+
+/// Harvesting numbers: ore per tick taken, cargo capacity, credits per ore unit.
+pub const HARVEST_RATE: i32 = 1;
+pub const CARGO_CAP: i32 = 100;
+pub const CREDITS_PER_ORE: i32 = 2;
+pub const START_CREDITS: i32 = 1000;
 
 /// Damage percent by weapon (row) against armour (column).
 pub const MATRIX: [[i32; 3]; 3] = [

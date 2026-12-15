@@ -1,7 +1,7 @@
 ## 1. M1 Vertical slice
-- [ ] 1.1 Construction yard deploy + build radius
+- [x] 1.1 (partial) Factory + refinery placed at start with blocking footprints; player placement still to do
 - [ ] 1.2 Placement grid + preview
-- [ ] 1.3 Production queues + rally points
+- [x] 1.3 (partial) Per-team production queue, progressive spend, pauses when broke; rally points still to do
 - [ ] 1.4 Tech prerequisites
 - [ ] 1.5 Sell/repair, destruction states
 - [ ] 1.6 10 structures incl. silo and interceptor

@@ -1,6 +1,7 @@
 //! Ironveil deterministic simulation core (M0 skeleton).
 //! Rules: no floats, no wall-clock, no hash-ordered iteration. Entities iterate in index order.
 pub mod data;
+mod econ;
 pub mod fixed;
 pub mod map;
 pub mod path;
@@ -22,6 +23,8 @@ pub enum Command {
     /// Like Move, but the unit engages enemies it sees on the way.
     AttackMove { id: u32, x: i32, y: i32 },
     Attack { id: u32, target: u32 },
+    /// Queue a unit of `kind` for `team` at its first factory.
+    Produce { team: u8, kind: u8 },
     Stop { id: u32 },
 }
 
@@ -38,6 +41,8 @@ pub struct Entity {
     pub attack_move: bool,
     pub target: Option<u32>,
     pub fired_at: i32, // target index fired at this tick, or -1 (render hint, not hashed)
+    pub cargo: i32,
+    pub hstate: u8, // harvester: 0 decide, 1 to ore, 2 harvesting, 3 to refinery
 }
 
 pub struct World {
@@ -46,6 +51,9 @@ pub struct World {
     pub map: Map,
     pub grid: Grid,
     pub entities: Vec<Entity>,
+    pub ore: Vec<i32>,
+    pub credits: [i32; 2],
+    pub queues: [Vec<(u8, u32)>; 2], // (kind, ticks progressed)
     fields: BTreeMap<u32, FlowField>,
     pending: Vec<(u32, Command)>, // (tick, command), kept in insertion order
 }
@@ -65,6 +73,8 @@ impl Entity {
             attack_move: false,
             target: None,
             fired_at: -1,
+            cargo: 0,
+            hstate: 0,
         }
     }
 }
@@ -85,7 +95,18 @@ impl World {
             }
             entities.push(Entity::spawn(x, y, 0, 0));
         }
-        World { tick: 0, rng, map, grid, entities, fields: BTreeMap::new(), pending: Vec::new() }
+        World {
+            tick: 0,
+            rng,
+            map,
+            grid,
+            entities,
+            ore: vec![0; (W * H) as usize],
+            credits: [data::START_CREDITS; 2],
+            queues: [Vec::new(), Vec::new()],
+            fields: BTreeMap::new(),
+            pending: Vec::new(),
+        }
     }
 
     /// Two armies of `per_team` mixed units: team 0 on the west side, team 1 on the east.
@@ -113,7 +134,7 @@ impl World {
     }
 
     /// Nearest open tile to (x, y), searching square rings outward in a fixed order.
-    fn nearest_open(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+    pub(crate) fn nearest_open(&self, x: i32, y: i32) -> Option<(i32, i32)> {
         let (x, y) = (x.clamp(0, W - 1), y.clamp(0, H - 1));
         for r in 0..W {
             for dy in -r..=r {
@@ -151,12 +172,16 @@ impl World {
             if self.entities[i].cd > 0 {
                 self.entities[i].cd -= 1;
             }
+            if self.entities[i].kind == data::HARVESTER {
+                self.harvest(i);
+            }
             let can_fight = self.entities[i].goal.is_none() || self.entities[i].attack_move;
             if can_fight && self.fight(i) {
                 continue;
             }
+            let Some(goal) = self.entities[i].goal else { continue };
+            self.ensure_field(goal);
             let e = &mut self.entities[i];
-            let Some(goal) = e.goal else { continue };
             let ff = &self.fields[&goal];
             let (cx, cy) = (e.pos.x.to_int(), e.pos.y.to_int());
             let (tx, ty) = match ff.next(&self.grid, cx, cy) {
@@ -175,6 +200,7 @@ impl World {
                 e.pos = e.pos.add(d.normalized().scale(e.speed));
             }
         }
+        self.run_production();
         self.tick += 1;
     }
 
@@ -182,6 +208,9 @@ impl World {
     fn fight(&mut self, i: usize) -> bool {
         let me = self.entities[i].clone();
         let def = &UNITS[me.kind as usize];
+        if def.damage == 0 {
+            return false;
+        }
         // Drop dead targets.
         let mut target = me.target.filter(|&t| self.entities[t as usize].alive);
         if target.is_none() && (self.tick + i as u32) % 4 == 0 {
@@ -231,6 +260,38 @@ impl World {
         true
     }
 
+    /// Sends entity `id` to the nearest open tile around (x, y).
+    pub(crate) fn order_move(&mut self, id: u32, x: i32, y: i32, am: bool) {
+        if (id as usize) >= self.entities.len() {
+            return;
+        }
+        let Some((gx, gy)) = self.nearest_open(x, y) else { return };
+        let key = (gy * W + gx) as u32;
+        self.ensure_field(key);
+        let e = &mut self.entities[id as usize];
+        e.goal = Some(key);
+        e.attack_move = am;
+        if !am {
+            e.target = None;
+        }
+    }
+
+    /// Makes sure the flow field for goal cell `key` is cached (rebuilt after structures change the grid).
+    pub(crate) fn ensure_field(&mut self, key: u32) {
+        if self.fields.contains_key(&key) {
+            return;
+        }
+        if self.fields.len() >= 64 {
+            let used: Vec<u32> = self.entities.iter().filter_map(|e| e.goal).collect();
+            if let Some(v) = self.fields.keys().copied().find(|k| !used.contains(k)) {
+                self.fields.remove(&v);
+            }
+        }
+        let (gx, gy) = (key as i32 % W, key as i32 / W);
+        let ff = self.grid.flow_field(gx, gy);
+        self.fields.insert(key, ff);
+    }
+
     fn apply(&mut self, c: Command) {
         match c {
             Command::Attack { id, target } => {
@@ -242,31 +303,9 @@ impl World {
                 }
             }
             Command::Move { id, x, y } | Command::AttackMove { id, x, y } => {
-                let am = matches!(c, Command::AttackMove { .. });
-                if (id as usize) < self.entities.len() {
-                    if let Some((gx, gy)) = self.nearest_open(x, y) {
-                        let key = (gy * W + gx) as u32;
-                        if !self.fields.contains_key(&key) {
-                            if self.fields.len() >= 64 {
-                                // Evict the lowest key still unused by any entity (deterministic).
-                                let used: Vec<u32> = self.entities.iter().filter_map(|e| e.goal).collect();
-                                let victim = self.fields.keys().copied().find(|k| !used.contains(k));
-                                if let Some(v) = victim {
-                                    self.fields.remove(&v);
-                                }
-                            }
-                            let ff = self.grid.flow_field(gx, gy);
-                            self.fields.insert(key, ff);
-                        }
-                        let e = &mut self.entities[id as usize];
-                        e.goal = Some(key);
-                        e.attack_move = am;
-                        if !am {
-                            e.target = None;
-                        }
-                    }
-                }
+                self.order_move(id, x, y, matches!(c, Command::AttackMove { .. }));
             }
+            Command::Produce { team, kind } => self.enqueue(team, kind),
             Command::Stop { id } => {
                 if let Some(e) = self.entities.get_mut(id as usize) {
                     e.goal = None;
@@ -288,11 +327,15 @@ impl World {
         };
         feed(self.tick as u64);
         feed(self.rng.0);
+        feed(self.credits[0] as u32 as u64);
+        feed(self.credits[1] as u32 as u64);
+        feed(self.ore.iter().map(|&o| o as i64 as u64).fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b)));
         for e in &self.entities {
             feed(e.pos.x.0 as u32 as u64);
             feed(e.pos.y.0 as u32 as u64);
             feed(e.hp as u32 as u64);
             feed(((e.team as u64) << 24) | ((e.kind as u64) << 16) | ((e.alive as u64) << 8) | e.cd as u64);
+            feed(((e.cargo as u64) << 8) | e.hstate as u64);
         }
         h
     }
@@ -319,8 +362,40 @@ pub extern "C" fn sim_command_attack_move(at_tick: u32, id: u32, x: i32, y: i32)
         w.push_command(at_tick, Command::AttackMove { id, x, y });
     }
 }
+/// Starts a skirmish: two bases (factory, refinery, ore field, harvester, 3 riflemen each).
+#[no_mangle]
+pub extern "C" fn sim_init_skirmish(seed_lo: u32, seed_hi: u32) {
+    let seed = ((seed_hi as u64) << 32) | seed_lo as u64;
+    *WORLD.lock().unwrap() = Some(World::new_skirmish(seed));
+}
+#[no_mangle]
+pub extern "C" fn sim_command_produce(at_tick: u32, team: u32, kind: u32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::Produce { team: team as u8, kind: kind as u8 });
+    }
+}
+#[no_mangle]
+pub extern "C" fn sim_credits(team: u32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.credits[(team & 1) as usize])
+}
+/// Ore per cell (i32), row-major; valid while the world lives (contents change as ore is harvested).
+#[no_mangle]
+pub extern "C" fn sim_ore() -> *const i32 {
+    WORLD.lock().unwrap().as_ref().map_or(core::ptr::null(), |w| w.ore.as_ptr())
+}
+/// Production queue length and head progress percent for a team: returns len*1000 + percent.
+#[no_mangle]
+pub extern "C" fn sim_queue(team: u32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| {
+        let q = &w.queues[(team & 1) as usize];
+        match q.first() {
+            Some(&(k, p)) => q.len() as i32 * 1000 + (p * 100 / UNITS[k as usize].build_ticks) as i32,
+            None => 0,
+        }
+    })
+}
 static META: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-/// Per entity 5 ints: [team, kind, hp_percent, alive, fired_at(-1 none)]. Pointer valid until next call.
+/// Per entity 6 ints: [team, kind, hp_percent, alive, fired_at(-1 none), cargo]. Pointer valid until next call.
 #[no_mangle]
 pub extern "C" fn sim_meta() -> *const i32 {
     let w = WORLD.lock().unwrap();
@@ -329,7 +404,7 @@ pub extern "C" fn sim_meta() -> *const i32 {
     if let Some(w) = w.as_ref() {
         for e in &w.entities {
             let max = UNITS[e.kind as usize].hp;
-            m.extend_from_slice(&[e.team as i32, e.kind as i32, (e.hp.max(0) * 100 / max), e.alive as i32, e.fired_at]);
+            m.extend_from_slice(&[e.team as i32, e.kind as i32, (e.hp.max(0) * 100 / max), e.alive as i32, e.fired_at, e.cargo]);
         }
     }
     m.as_ptr()
@@ -482,7 +557,7 @@ mod tests {
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(TANK as usize, ROCKETEER as usize));
         assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(RIFLEMAN as usize, TANK as usize));
     }
-    const GOLDEN: u64 = 3097870242177858091;
+    const GOLDEN: u64 = 15781563179537915643;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

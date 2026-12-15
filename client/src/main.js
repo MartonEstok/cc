@@ -28,7 +28,7 @@ renderer.shadowMap.enabled = true;
 const MAP = 256;
 const OFF = (MAP - 1) / 2; // tile (x, y) maps to world (x - OFF, y - OFF)
 const sim = await loadSim(WASM);
-sim.sim_init_battle(1234, 0, 150);
+sim.sim_init_skirmish(1234, 0);
 const hts = new Int32Array(sim.memory.buffer, sim.sim_heights(), MAP * MAP).slice(); // 1/1000 tile
 function height(x, y) { // bilinear, tile coords, world units
   x = Math.min(Math.max(x, 0), MAP - 1.001); y = Math.min(Math.max(y, 0), MAP - 1.001);
@@ -71,28 +71,70 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 400 });
 scene.add(sun); scene.add(sun.target);
 
-// ---- Two armies driven by the Wasm simulation (amber west vs teal east) ----
-const N = sim.sim_count();
-const buf = new Float32Array(N * 2), prev = new Float32Array(N * 2);
-sim.positions(buf); prev.set(buf);
-const meta = new Int32Array(N * 5);
-function readMeta() { meta.set(new Int32Array(sim.memory.buffer, sim.sim_meta(), N * 5)); }
-readMeta();
-const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.35 }), N);
+// ---- Skirmish: player (amber, west) vs scripted opponent (teal, east), all state lives in the Wasm sim ----
+const CAP = 900;
+const buf = new Float32Array(CAP * 2), prev = new Float32Array(CAP * 2);
+const meta = new Int32Array(CAP * 6);
+let N = 0;
+function readState() {
+  const n = sim.sim_count();
+  if (n > N) { // new entities: start their interpolation at their current position
+    sim.positions(buf); for (let i = N; i < n; i++) { prev[i * 2] = buf[i * 2]; prev[i * 2 + 1] = buf[i * 2 + 1]; }
+  }
+  N = n; sim.positions(buf);
+  meta.set(new Int32Array(sim.memory.buffer, sim.sim_meta(), N * 6));
+}
+readState(); prev.set(buf);
+const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.35 }), CAP);
 inst.castShadow = true; inst.frustumCulled = false;
 const TEAM = [new THREE.Color(0xd9822b), new THREE.Color(0x3f9a98)];
-const KIND_SCALE = [[0.9, 1.4, 0.9], [1.0, 1.5, 1.0], [2.0, 1.1, 3.2]]; // rifleman, rocketeer, tank
-for (let i = 0; i < N; i++) inst.setColorAt(i, TEAM[meta[i * 5]]);
+const KIND_SCALE = [[0.9, 1.4, 0.9], [1.0, 1.5, 1.0], [2.0, 1.1, 3.2], [3.2, 2.2, 3.2], [3.4, 3.0, 3.4], [1.7, 1.3, 2.8]];
+const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester'];
+const selected = new Set();
 scene.add(inst);
 const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
-function order() { // both armies attack-move towards the other side
-  const t = sim.sim_tick() + 1;
-  for (let i = 0; i < N; i++) sim.sim_command_attack_move(t, i, meta[i * 5] === 0 ? 200 : 55, 88 + (i % 24) * 3);
+const cmdTick = () => sim.sim_tick() + 1;
+const isArmy = (i) => meta[i * 6 + 1] <= 2 && meta[i * 6 + 3];
+
+// Placeholder opponent (the real deterministic AI is the separate add-skirmish-ai change): produce units, attack in waves.
+const aiKinds = [0, 1, 2, 0, 2, 1];
+let aiStep = 0;
+function aiThink() {
+  const t = sim.sim_tick();
+  if (t % 300 === 150 && sim.sim_credits(1) > 300) sim.sim_command_produce(cmdTick(), 1, aiKinds[aiStep++ % aiKinds.length]);
+  if (t % 1800 === 1700) for (let i = 0; i < N; i++) if (meta[i * 6] === 1 && isArmy(i)) sim.sim_command_attack_move(cmdTick(), i, 45, 135 + (i % 7));
 }
-order();
-addEventListener('keydown', (e) => { if (e.key === ' ') order(); });
+// Player controls: produce buttons, select army, tap ground to attack-move
+const btns = document.getElementById('btns'), stats = document.getElementById('stats');
+function addBtn(label, fn) { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', fn); btns.appendChild(b); }
+addBtn('Rifleman 100', () => sim.sim_command_produce(cmdTick(), 0, 0));
+addBtn('Rocketeer 200', () => sim.sim_command_produce(cmdTick(), 0, 1));
+addBtn('Tank 700', () => sim.sim_command_produce(cmdTick(), 0, 2));
+addBtn('Harvester 800', () => sim.sim_command_produce(cmdTick(), 0, 5));
+addBtn('Select army', () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * 6] === 0 && isArmy(i)) selected.add(i); });
+addBtn('Clear', () => selected.clear());
+function orderSelected(tx, ty) {
+  let k = 0;
+  for (const i of selected) {
+    if (!meta[i * 6 + 3]) { selected.delete(i); continue; }
+    sim.sim_command_attack_move(cmdTick(), i, tx + ((k % 5) - 2) * 2, ty + (((k / 5) | 0) % 5 - 2) * 2); k++;
+  }
+}
+const ray = new THREE.Raycaster();
+function tapAt(clientX, clientY) {
+  ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1), cam);
+  const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
+  const tx = hit.point.x + OFF, ty = hit.point.z + OFF;
+  let best = -1, bd = 2.5; // select own non-structure unit within 2.5 tiles of the tap
+  for (let i = 0; i < N; i++) {
+    if (meta[i * 6] !== 0 || !meta[i * 6 + 3] || meta[i * 6 + 1] === 3 || meta[i * 6 + 1] === 4) continue;
+    const d = Math.hypot(buf[i * 2] - tx, buf[i * 2 + 1] - ty); if (d < bd) { bd = d; best = i; }
+  }
+  if (best >= 0) { selected.has(best) ? selected.delete(best) : selected.add(best); }
+  else if (selected.size) orderSelected(Math.round(tx), Math.round(ty));
+}
 // Tracers: short-lived lines for shots fired (render only)
 const MAXT = 400;
 const tpos = new Float32Array(MAXT * 6), tlife = new Float32Array(MAXT);
@@ -104,17 +146,30 @@ let tnext = 0;
 const wp = (i, y) => [buf[i * 2] - OFF, Math.max(height(buf[i * 2], buf[i * 2 + 1]), 0) + y, buf[i * 2 + 1] - OFF];
 function addTracers() {
   for (let i = 0; i < N; i++) {
-    const t = meta[i * 5 + 4];
-    if (t < 0) continue;
+    const t = meta[i * 6 + 4]; if (t < 0) continue;
     const a = wp(i, 1), b = wp(t, 0.8), k = tnext++ % MAXT;
     tpos.set([...a, ...b], k * 6); tlife[k] = 0.12;
   }
 }
-let kills = [0, 0];
+// Ore overlay: tint terrain vertex colours where ore remains (refreshed twice a second)
+const baseColors = colors.slice();
+const oreColor = new THREE.Color(0xe0b13a);
+function refreshOre() {
+  const ore = new Int32Array(sim.memory.buffer, sim.sim_ore(), MAP * MAP);
+  for (let i = 0; i < MAP * MAP; i++) {
+    const k = ore[i] > 0 ? Math.min(0.35 + ore[i] / 1200, 0.85) : 0;
+    colors[i * 3] = baseColors[i * 3] + (oreColor.r - baseColors[i * 3]) * k;
+    colors[i * 3 + 1] = baseColors[i * 3 + 1] + (oreColor.g - baseColors[i * 3 + 1]) * k;
+    colors[i * 3 + 2] = baseColors[i * 3 + 2] + (oreColor.b - baseColors[i * 3 + 2]) * k;
+  }
+  geo.attributes.color.needsUpdate = true;
+}
+refreshOre();
+let outcome = '';
 
 // ---- RTS camera: mouse (left-drag pan, right-drag rotate, wheel zoom) and touch (1-finger pan, 2-finger pinch/rotate) ----
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 900);
-const target = new THREE.Vector3(MAP / 2, 0, MAP / 2); // in tile coords
+const target = new THREE.Vector3(60, 0, 128); // in tile coords
 let yaw = 0.6, pitch = 0.95, dist = 120;
 function updateCam() {
   target.x = Math.min(Math.max(target.x, 0), MAP); target.z = Math.min(Math.max(target.z, 0), MAP);
@@ -133,8 +188,12 @@ function pan(dx, dy) {
 const ptrs = new Map();
 let lastPinch = null, lastAngle = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button }); });
-canvas.addEventListener('pointerup', (e) => { ptrs.delete(e.pointerId); lastPinch = lastAngle = null; });
+let downInfo = null;
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button }); downInfo = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), btn: e.button } : null; });
+canvas.addEventListener('pointerup', (e) => {
+  if (downInfo && ptrs.size === 1 && downInfo.btn === 0 && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) < 8 && performance.now() - downInfo.t < 400) tapAt(e.clientX, e.clientY);
+  downInfo = null; ptrs.delete(e.pointerId); lastPinch = lastAngle = null;
+});
 canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); lastPinch = lastAngle = null; });
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
@@ -152,20 +211,20 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist *= Math.exp(e.deltaY * 0.001); }, { passive: false });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
-say('Drag: pan. Right-drag or shift-drag: rotate. Wheel / pinch: zoom. Space: re-issue attack orders.');
+say('Drag: pan. Right-drag or shift-drag: rotate. Wheel / pinch: zoom. Tap a unit to select, tap ground to attack-move. Buttons build units.');
 
-let frames = 0, last = performance.now(), start = last;
+let frames = 0, last = performance.now(), start = last, oreT = 0;
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf); sim.sim_step(1); sim.positions(buf); readMeta(); addTracers(); simAcc -= TICK_MS; }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); aiThink(); sim.sim_step(1); readState(); addTracers(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
-  let alive = [0, 0];
+  const factories = [0, 0];
   for (let i = 0; i < N; i++) {
-    const team = meta[i * 5], kind = meta[i * 5 + 1], ok = meta[i * 5 + 3];
+    const team = meta[i * 6], kind = meta[i * 6 + 1], ok = meta[i * 6 + 3];
     if (!ok) { dummy.scale.set(0, 0, 0); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); continue; }
-    alive[team]++;
+    if (kind === 4) factories[team]++;
     const x = prev[i * 2] + (buf[i * 2] - prev[i * 2]) * a, z = prev[i * 2 + 1] + (buf[i * 2 + 1] - prev[i * 2 + 1]) * a;
     const dx = buf[i * 2] - prev[i * 2], dz = buf[i * 2 + 1] - prev[i * 2 + 1];
     const sc = KIND_SCALE[kind];
@@ -173,17 +232,23 @@ renderer.setAnimationLoop(() => {
     dummy.position.set(x - OFF, Math.max(height(x, z), 0) + sc[1] / 2, z - OFF);
     if (dx || dz) dummy.rotation.y = Math.atan2(dx, dz);
     dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
+    const col = TEAM[team].clone(); if (selected.has(i)) col.lerp(new THREE.Color(0xffffff), 0.55);
+    inst.setColorAt(i, col);
   }
-  inst.instanceMatrix.needsUpdate = true;
-  kills = alive;
+  inst.count = N;
+  inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'VICTORY: enemy factory destroyed'; else if (!factories[0]) outcome = 'DEFEAT: your factory was destroyed'; }
+  const q = sim.sim_queue(0);
+  stats.textContent = `Credits ${sim.sim_credits(0)}   Enemy ${sim.sim_credits(1)}\nQueue ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   Selected ${selected.size}\n${outcome}`;
   for (let k = 0; k < MAXT; k++) { if (tlife[k] > 0) { tlife[k] -= dt / 1000; if (tlife[k] <= 0) tpos.fill(0, k * 6, k * 6 + 6); } }
   tgeo.attributes.position.needsUpdate = true;
+  if (now - oreT > 500) { refreshOre(); oreT = now; }
   updateCam();
   renderer.render(scene, cam);
   frames++;
   if (now - last >= 5000) {
-    fpsLines.push(`t=${Math.round((now - start) / 1000)}s fps=${((frames * 1000) / (now - last)).toFixed(1)} tick ${sim.sim_tick()} alive amber ${kills[0]} / teal ${kills[1]}`);
-    if (fpsLines.length > 24) fpsLines.shift();
+    fpsLines.push(`t=${Math.round((now - start) / 1000)}s fps=${((frames * 1000) / (now - last)).toFixed(1)} tick ${sim.sim_tick()} entities ${N}`);
+    if (fpsLines.length > 6) fpsLines.shift();
     render(); frames = 0; last = now;
   }
 });

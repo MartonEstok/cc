@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { determinismCheck, loadSim } from './sim.js';
 import * as audio from './audio.js';
 import { showMenu, showSummary } from './menu.js';
+import { createFx } from './fx.js';
 import { GEO, MATERIAL, KIND_COUNT } from './models.js';
 
 const params = new URLSearchParams(location.search);
@@ -268,6 +269,18 @@ const BAR_H = [1.7, 1.9, 2.0, 3.6, 4.0, 2.2, 3.4, 3.6, 2.4, 4, 4, 1.5, 2.4, 2.4,
 // Sound effects from sim events (positional volume falls off with distance from the camera focus)
 const matchStats = { ticks: 0, killed: 0, lost: 0, built: 0, earned: 0 };
 let lastCredits = sim.sim_credits(0);
+const fx = createFx(scene);
+const ghosts = []; // collapsing wrecks: models that sink and tilt before disappearing
+const COLLAPSE = (k) => (IS_STRUCT(k) ? 1.8 : 0.9);
+function deathFx(i) {
+  const o = i * ST, kind = meta[o + 1], x = buf[i * 2], z = buf[i * 2 + 1];
+  const seen = meta[o] === 0 || sim_fogAt(x, z) === 2;
+  if (!seen) return;
+  const gy = Math.max(height(x, z), 0);
+  fx.explode(x - OFF, gy, z - OFF, IS_STRUCT(kind) ? 2.4 : kind === 0 || kind === 1 ? 0.45 : 1);
+  if (IS_STRUCT(kind) || [2, 5, 11, 12, 13].includes(kind)) ghosts.push({ kind, team: meta[o], x, z, t: 0, tilt: (Math.random() - 0.5) * 0.5, yaw: heading[i], ruin: IS_STRUCT(kind) ? 6 : 0, smokeT: 0 });
+}
+function sim_fogAt(x, z) { return new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP)[((z | 0) * MAP) + (x | 0)]; }
 const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
 function sfxEvents() {
   const near = (i) => Math.max(0, 1 - Math.hypot(buf[i * 2] - target.x, buf[i * 2 + 1] - target.z) / (dist * 1.8 + 20));
@@ -276,6 +289,7 @@ function sfxEvents() {
     const o = i * ST, f = meta[o + 4];
     if (f >= 0) { const w = meta[o + 1] === 2 || meta[o + 1] === 8 ? 1 : meta[o + 1] === 1 ? 2 : 0; audio.shot(w, near(i)); }
     if (i < prevCount.n && wasAlive[i] && !meta[o + 3] && !IS_STRUCT(meta[o + 1])) { if (meta[o] === 1) matchStats.killed++; else matchStats.lost++; }
+    if (i < prevCount.n && wasAlive[i] && !meta[o + 3]) deathFx(i);
     if (i < prevCount.n && wasAlive[i] && !meta[o + 3]) audio.boom(IS_STRUCT(meta[o + 1]) ? 2 : 0.6, near(i));
     if (meta[o] === 0 && IS_STRUCT(meta[o + 1]) && i < prevCount.n && meta[o + 2] < lastHp[i] - 1 && meta[o + 3]) hit = true;
     wasAlive[i] = meta[o + 3]; lastHp[i] = meta[o + 2];
@@ -410,6 +424,20 @@ renderer.setAnimationLoop(() => {
       dummy.scale.set(r, 1, r); dummy.position.y = gy + 0.08; dummy.rotation.y = 0; dummy.updateMatrix(); ring.setMatrixAt(rings++, dummy.matrix);
     }
   }
+  for (let gi = ghosts.length - 1; gi >= 0; gi--) {
+    const g = ghosts[gi]; g.t += dt / 1000; const dur = COLLAPSE(g.kind);
+    if (g.t < dur) {
+      const k = g.t / dur, gy = Math.max(height(g.x, g.z), 0);
+      dummy.scale.set(1 + 0.15 * k, Math.max(1 - 0.85 * k, 0.05), 1 + 0.15 * k); dummy.position.set(g.x - OFF, gy - (IS_STRUCT(g.kind) ? 1.2 : 0.3) * k, g.z - OFF);
+      dummy.rotation.set(g.tilt * k, g.yaw, g.tilt * 0.6 * k); dummy.updateMatrix();
+      const m = bucket[g.team][g.kind], c = cnt[g.team][g.kind]++; if (c < KCAP[g.kind]) m.setMatrixAt(c, dummy.matrix);
+      dummy.rotation.set(0, 0, 0);
+      if (IS_STRUCT(g.kind) && Math.random() < 0.5) fx.explode(g.x - OFF + (Math.random() - 0.5) * 2, gy + 0.5 + Math.random() * 1.5, g.z - OFF + (Math.random() - 0.5) * 2, 0.6);
+    } else if (g.ruin > 0 && g.t < dur + g.ruin) {
+      g.smokeT += dt / 1000; if (g.smokeT > 0.2) { g.smokeT = 0; fx.smoke(g.x - OFF, Math.max(height(g.x, g.z), 0) + 0.3, g.z - OFF, 1.5); }
+    } else ghosts.splice(gi, 1);
+  }
+  fx.update(Math.min(dt, 100) / 1000, (x, z) => Math.max(height(x + OFF, z + OFF), 0));
   for (let t = 0; t < 2; t++) for (let k = 0; k < KIND_COUNT; k++) { const m = bucket[t][k]; m.count = Math.min(cnt[t][k], KCAP[k]); m.instanceMatrix.needsUpdate = true; }
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   hbBack.count = hbFill.count = hbN; hbBack.instanceMatrix.needsUpdate = true; hbFill.instanceMatrix.needsUpdate = true; if (hbFill.instanceColor) hbFill.instanceColor.needsUpdate = true;

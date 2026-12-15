@@ -9,11 +9,11 @@ Clients SHALL exchange only player commands, and each client SHALL simulate tick
 - **WHEN** a peer's commands are late by more than 500 ms
 - **THEN** the client shows a waiting indicator and resumes automatically when commands arrive
 
-### Requirement: Transport with fallback
-The system SHALL connect peers via WebRTC and SHALL fall back to a relay when a direct connection cannot be established within 8 seconds.
+### Requirement: Direct transport
+The system SHALL connect the two peers via WebRTC and SHALL report a clear error if a direct connection cannot be established within 10 seconds.
 #### Scenario: Strict NAT
 - **WHEN** direct connection fails
-- **THEN** the match proceeds through the relay with no change in gameplay rules
+- **THEN** the players see an explanatory message and the failure is logged so a relay can be justified later
 
 ### Requirement: Desync handling
 The system SHALL compare state hashes and report desyncs.

@@ -14,9 +14,9 @@ base, tech up, command combined-arms armies, and unlock devastating special weap
 
 ## Stack
 - `sim/` Rust -> Wasm, fixed-point (Q16.16), ECS-lite, flow-field pathfinding, command log + state hash.
-- `client/` TypeScript, Vite, Three.js (WebGL2; WebGPU optional later), instanced rendering.
-- `net/` WebRTC DataChannel (lockstep), fallback relay over WebSocket.
-- `server/` tiny signalling + lobby + relay (Cloudflare Worker + Durable Object, or Node `ws`).
+- `client/` TypeScript, Vite, Three.js (WebGPU primary, WebGL2 fallback; iPad is the reference device), instanced rendering.
+- `net/` WebRTC DataChannel (lockstep); relay only if needed later.
+- `server/` none planned: signalling via public PeerJS broker (no own lobby service).
 - `tools/` headless sim runner, replay verifier, desync fuzzer, map/asset generators.
 
 ## Conventions

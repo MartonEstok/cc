@@ -6,10 +6,10 @@ All meshes, textures and effects SHALL be generated in code at load time without
 - **THEN** all visuals render without fetching image or model files
 
 ### Requirement: Scalable unit rendering
-The renderer SHALL draw at least 500 units and 150 structures at 60 fps on the reference laptop at Medium quality using instancing.
+The renderer SHALL draw at least 500 units and 150 structures at 60 fps on the reference laptop (iPad Low tier targets 30 fps) at Medium quality using instancing.
 #### Scenario: Large battle
 - **WHEN** 400 units fight on screen
-- **THEN** frame time stays under 16.7 ms on the reference laptop
+- **THEN** frame time stays under 16.7 ms on the reference laptop (iPad Low tier targets 30 fps)
 
 ### Requirement: Render/sim separation
 Rendering SHALL interpolate between ticks and SHALL NOT modify simulation state.

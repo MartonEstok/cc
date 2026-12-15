@@ -2,10 +2,9 @@ schema: spec-driven
 
 context: |
   Project: "Ironveil", a working title for an original Generals-style real-time strategy game.
-  Browser-first (static client on GitHub Pages), 2+ player online multiplayer.
+  Browser-first, iPad is the reference device (static client on GitHub Pages), 1v1 online multiplayer, realistic modern look, fidelity over schedule.
   Stack: Rust compiled to WebAssembly for the deterministic simulation, TypeScript + Vite
-  + Three.js (WebGL2) for rendering/UI, WebRTC data channels for play, a small
-  signalling/relay service for lobbies.
+  + Three.js (WebGPU primary, WebGL2 fallback) for rendering/UI, WebRTC data channels for play (PeerJS public broker, no own server).
   Hard constraints an agent cannot infer from code:
   - Entirely original names, factions, art, sounds. No EA / Command & Conquer / Generals
     assets, names, logos or trademarks. "Generals-style" describes gameplay only.

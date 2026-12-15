@@ -3,7 +3,7 @@ Online play is the core promise. Lockstep keeps bandwidth tiny (commands only) a
 
 ## What Changes
 - Lockstep protocol: input delay (adaptive 2-6 ticks), per-tick command exchange, stall/wait handling.
-- WebRTC DataChannel transport (unreliable-ordered off; use reliable ordered), WebSocket relay fallback.
+- WebRTC DataChannel transport (unreliable-ordered off; use reliable ordered); relay fallback deferred (only if direct connections fail in practice).
 - Desync detection UI, reconnect for dropped peers, observer/spectator joins.
 - Replay file = seed + map + command log.
 

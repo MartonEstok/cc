@@ -91,14 +91,15 @@ export class NukeEffect {
 
   buildFireball(R) {
     const uT = uniform(0), uSeed = uniform(R() * 50), uSun = uniform(this.ctx.sunDir.clone());
+    const hi = this.ctx.quality.n >= 0.9, lo = this.ctx.quality.n < 0.5; // noise octaves scale with the quality tier (fill-rate on iPad)
     const pl = positionLocal;
     const flow = vec3(0, uT.mul(-0.22), 0);
     const disp = mx_fractal_noise_float(pl.mul(1.4).add(flow).add(vec3(uSeed, 0, 0)), 3, 2.0, 0.5);
     const m = new THREE.MeshBasicNodeMaterial();
     m.positionNode = pl.mul(float(1).add(disp.mul(0.16)));
     const q = pl.mul(1.8).add(flow.mul(1.6)).add(vec3(uSeed, uSeed.mul(0.31), 0));
-    const w = mx_fractal_noise_vec3(q.mul(0.8), 3, 2.0, 0.5);
-    const n = mx_fractal_noise_float(q.add(w.mul(1.1)), 5, 2.1, 0.55);
+    const w = mx_fractal_noise_vec3(q.mul(0.8), hi ? 3 : 2, 2.0, 0.5);
+    const n = mx_fractal_noise_float(q.add(w.mul(1.1)), hi ? 5 : lo ? 3 : 4, 2.1, 0.55);
     const fres = float(1).sub(normalView.dot(positionViewDirection).abs().clamp(0, 1));
     // Temperature: white hot first, cooling to orange and deep red; limbs are cooler (optically thin).
     const base = uT.div(-0.8).exp().mul(1.3).add(uT.div(-6.5).exp().mul(0.62)).add(0.05);
@@ -108,7 +109,7 @@ export class NukeEffect {
     col = mix(col, vec3(4.5, 2.4, 0.75), smoothstep(0.55, 0.82, h));
     col = mix(col, vec3(10, 9, 8), smoothstep(0.86, 1.15, h));
     // Soot: a dark, sun-lit smoke skin creeps over the cooling ball.
-    const n2 = mx_fractal_noise_float(q.mul(0.7).add(vec3(3.1, uT.mul(-0.1), 1.7)), 4, 2.0, 0.5);
+    const n2 = mx_fractal_noise_float(q.mul(0.7).add(vec3(3.1, uT.mul(-0.1), 1.7)), hi ? 4 : 2, 2.0, 0.5);
     const sootAmt = smoothstep(0.15, 0.5, n2.add(uT.mul(0.045)).sub(0.12)).mul(smoothstep(2.0, 9.0, uT));
     const lit = normalWorld.dot(uSun).mul(0.5).add(0.5);
     const smoke = vec3(0.30, 0.25, 0.22).mul(lit.mul(0.9).add(0.25));
@@ -379,10 +380,11 @@ export class NukeEffect {
     if (surgeA > 0) for (const p of this.skirt) {
       const rr = Rd * p.f;
       const x = B.x + Math.cos(p.th) * rr + this.wind[0] * Math.max(0, t - 4) * 0.5, z = B.z + Math.sin(p.th) * rr + this.wind[1] * Math.max(0, t - 4) * 0.5;
-      const y = this.ctx.groundY(x, z) + 1.4 + p.h * (1.0 + 3.0 * (1 - Math.exp(-t / 2))) + Math.max(0, t - 12) * 0.04;
+      const size = 2.4 + 5.2 * (1 - Math.exp(-t / 3)) * (0.6 + 0.8 * p.s) + t * 0.03;
+      const y = this.ctx.groundY(x, z) + size * 0.36 + p.h * (1.0 + 3.0 * (1 - Math.exp(-t / 2))) + Math.max(0, t - 12) * 0.04; // keep the card above the ground
       const L = light(Math.cos(p.th) * 0.6, 0.6, Math.sin(p.th) * 0.6, 0.7 + 0.3 * p.h);
       const g = fireGlow * 0.25 * Math.exp(-rr / 8);
-      smoke.push(x, y, z, 2.4 + 5.2 * (1 - Math.exp(-t / 3)) * (0.6 + 0.8 * p.s) + t * 0.03, p.rot + t * 0.02, 0.6 * L, 0.52 * L, 0.42 * L, 0.4 * surgeA, g, g * 0.35, g * 0.08, p.fr);
+      smoke.push(x, y, z, size, p.rot + t * 0.02, 0.6 * L, 0.52 * L, 0.42 * L, 0.4 * surgeA, g, g * 0.35, g * 0.08, p.fr);
     }
     // Ash fall
     const ashA = sm(6, 14, t) * (1 - sm(60, 100, t));

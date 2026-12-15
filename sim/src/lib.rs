@@ -1,10 +1,12 @@
 //! Ironveil deterministic simulation core (M0 skeleton).
 //! Rules: no floats, no wall-clock, no hash-ordered iteration. Entities iterate in index order.
+pub mod data;
 pub mod fixed;
 pub mod map;
 pub mod path;
 pub mod rng;
 
+use data::UNITS;
 use fixed::{Fx, Vec2};
 use map::{Map, H, W};
 use path::{FlowField, Grid};
@@ -17,6 +19,9 @@ pub const TICK_HZ: u32 = 15;
 pub enum Command {
     /// Move entity `id` to tile (x, y); the nearest open tile is used if it is blocked.
     Move { id: u32, x: i32, y: i32 },
+    /// Like Move, but the unit engages enemies it sees on the way.
+    AttackMove { id: u32, x: i32, y: i32 },
+    Attack { id: u32, target: u32 },
     Stop { id: u32 },
 }
 
@@ -26,6 +31,13 @@ pub struct Entity {
     pub goal: Option<u32>, // goal cell index (key into flow-field cache)
     pub speed: Fx,
     pub hp: i32,
+    pub team: u8,
+    pub kind: u8,
+    pub alive: bool,
+    pub cd: u16,
+    pub attack_move: bool,
+    pub target: Option<u32>,
+    pub fired_at: i32, // target index fired at this tick, or -1 (render hint, not hashed)
 }
 
 pub struct World {
@@ -36,6 +48,25 @@ pub struct World {
     pub entities: Vec<Entity>,
     fields: BTreeMap<u32, FlowField>,
     pending: Vec<(u32, Command)>, // (tick, command), kept in insertion order
+}
+
+impl Entity {
+    pub fn spawn(x: i32, y: i32, team: u8, kind: u8) -> Entity {
+        let d = &UNITS[kind as usize];
+        Entity {
+            pos: Vec2::new(Fx::from_int(x) + Fx::ratio(1, 2), Fx::from_int(y) + Fx::ratio(1, 2)),
+            goal: None,
+            speed: d.speed,
+            hp: d.hp,
+            team,
+            kind,
+            alive: true,
+            cd: 0,
+            attack_move: false,
+            target: None,
+            fired_at: -1,
+        }
+    }
 }
 
 impl World {
@@ -52,14 +83,29 @@ impl World {
             if grid.blocked[grid.idx(x, y)] {
                 continue;
             }
-            entities.push(Entity {
-                pos: Vec2::new(Fx::from_int(x) + Fx::ratio(1, 2), Fx::from_int(y) + Fx::ratio(1, 2)),
-                goal: None,
-                speed: Fx::ratio(1, 4),
-                hp: 100,
-            });
+            entities.push(Entity::spawn(x, y, 0, 0));
         }
         World { tick: 0, rng, map, grid, entities, fields: BTreeMap::new(), pending: Vec::new() }
+    }
+
+    /// Two armies of `per_team` mixed units: team 0 on the west side, team 1 on the east.
+    pub fn new_battle(seed: u64, per_team: u32) -> World {
+        let mut w = World::new(seed, 0);
+        for team in 0..2u8 {
+            let (x0, x1) = if team == 0 { (30, 90) } else { (166, 226) };
+            let mut count = 0;
+            while count < per_team {
+                let x = x0 + w.rng.below((x1 - x0) as u32) as i32;
+                let y = 78 + w.rng.below(100) as i32;
+                if w.grid.blocked[w.grid.idx(x, y)] {
+                    continue;
+                }
+                let kind = match count % 5 { 0 | 1 => 0, 2 | 3 => 1, _ => 2 };
+                w.entities.push(Entity::spawn(x, y, team, kind));
+                count += 1;
+            }
+        }
+        w
     }
 
     pub fn push_command(&mut self, at_tick: u32, c: Command) {
@@ -97,11 +143,22 @@ impl World {
             }
         }
         let half = Fx::ratio(1, 2);
-        for e in self.entities.iter_mut() {
+        for i in 0..self.entities.len() {
+            self.entities[i].fired_at = -1;
+            if !self.entities[i].alive {
+                continue;
+            }
+            if self.entities[i].cd > 0 {
+                self.entities[i].cd -= 1;
+            }
+            let can_fight = self.entities[i].goal.is_none() || self.entities[i].attack_move;
+            if can_fight && self.fight(i) {
+                continue;
+            }
+            let e = &mut self.entities[i];
             let Some(goal) = e.goal else { continue };
             let ff = &self.fields[&goal];
             let (cx, cy) = (e.pos.x.to_int(), e.pos.y.to_int());
-            // Aim at the next cell centre from the flow field, or the goal cell centre when there.
             let (tx, ty) = match ff.next(&self.grid, cx, cy) {
                 Some(c) => c,
                 None => (cx, cy),
@@ -112,6 +169,7 @@ impl World {
                 e.pos = target;
                 if ff.dist[(ty * W + tx) as usize] == 0 {
                     e.goal = None;
+                    e.attack_move = false;
                 }
             } else {
                 e.pos = e.pos.add(d.normalized().scale(e.speed));
@@ -120,9 +178,71 @@ impl World {
         self.tick += 1;
     }
 
+    /// Combat for entity `i`. Returns true when it used its turn (fired or chased), false to continue moving.
+    fn fight(&mut self, i: usize) -> bool {
+        let me = self.entities[i].clone();
+        let def = &UNITS[me.kind as usize];
+        // Drop dead targets.
+        let mut target = me.target.filter(|&t| self.entities[t as usize].alive);
+        if target.is_none() && (self.tick + i as u32) % 4 == 0 {
+            // Acquire the nearest visible enemy (lowest index on ties).
+            let vis2 = (def.vision.0 as i64) * (def.vision.0 as i64);
+            let mut best: Option<(i64, u32)> = None;
+            for (j, o) in self.entities.iter().enumerate() {
+                if !o.alive || o.team == me.team {
+                    continue;
+                }
+                let d2 = o.pos.sub(me.pos).len2_raw();
+                if d2 <= vis2 && best.map_or(true, |(bd, _)| d2 < bd) {
+                    best = Some((d2, j as u32));
+                }
+            }
+            target = best.map(|b| b.1);
+        }
+        self.entities[i].target = target;
+        let Some(t) = target else { return false };
+        let tp = self.entities[t as usize].pos;
+        let d = tp.sub(me.pos);
+        let r2 = (def.range.0 as i64) * (def.range.0 as i64);
+        if d.len2_raw() <= r2 {
+            if me.cd == 0 {
+                let armor = UNITS[self.entities[t as usize].kind as usize].armor;
+                let dmg = data::damage(def.weapon, def.damage, armor);
+                let tgt = &mut self.entities[t as usize];
+                tgt.hp -= dmg;
+                if tgt.hp <= 0 {
+                    tgt.alive = false;
+                }
+                self.entities[i].cd = def.cooldown;
+                self.entities[i].fired_at = t as i32;
+            }
+            return true;
+        }
+        // Chase: straight steer with axis sliding around blocked cells.
+        let step = d.normalized().scale(me.speed);
+        let tries = [step, Vec2::new(step.x, Fx::ZERO), Vec2::new(Fx::ZERO, step.y)];
+        for s in tries {
+            let np = me.pos.add(s);
+            if !self.grid.blocked[self.grid.idx(np.x.to_int().clamp(0, W - 1), np.y.to_int().clamp(0, H - 1))] {
+                self.entities[i].pos = np;
+                break;
+            }
+        }
+        true
+    }
+
     fn apply(&mut self, c: Command) {
         match c {
-            Command::Move { id, x, y } => {
+            Command::Attack { id, target } => {
+                if (id as usize) < self.entities.len() && (target as usize) < self.entities.len() {
+                    let e = &mut self.entities[id as usize];
+                    e.goal = None;
+                    e.attack_move = false;
+                    e.target = Some(target);
+                }
+            }
+            Command::Move { id, x, y } | Command::AttackMove { id, x, y } => {
+                let am = matches!(c, Command::AttackMove { .. });
                 if (id as usize) < self.entities.len() {
                     if let Some((gx, gy)) = self.nearest_open(x, y) {
                         let key = (gy * W + gx) as u32;
@@ -138,13 +258,20 @@ impl World {
                             let ff = self.grid.flow_field(gx, gy);
                             self.fields.insert(key, ff);
                         }
-                        self.entities[id as usize].goal = Some(key);
+                        let e = &mut self.entities[id as usize];
+                        e.goal = Some(key);
+                        e.attack_move = am;
+                        if !am {
+                            e.target = None;
+                        }
                     }
                 }
             }
             Command::Stop { id } => {
                 if let Some(e) = self.entities.get_mut(id as usize) {
                     e.goal = None;
+                    e.attack_move = false;
+                    e.target = None;
                 }
             }
         }
@@ -165,6 +292,7 @@ impl World {
             feed(e.pos.x.0 as u32 as u64);
             feed(e.pos.y.0 as u32 as u64);
             feed(e.hp as u32 as u64);
+            feed(((e.team as u64) << 24) | ((e.kind as u64) << 16) | ((e.alive as u64) << 8) | e.cd as u64);
         }
         h
     }
@@ -178,6 +306,33 @@ static WORLD: Mutex<Option<World>> = Mutex::new(None);
 pub extern "C" fn sim_init(seed_lo: u32, seed_hi: u32, n: u32) {
     let seed = ((seed_hi as u64) << 32) | seed_lo as u64;
     *WORLD.lock().unwrap() = Some(World::new(seed, n));
+}
+/// Starts a two-army battle: `per_team` units for each of team 0 (west) and team 1 (east).
+#[no_mangle]
+pub extern "C" fn sim_init_battle(seed_lo: u32, seed_hi: u32, per_team: u32) {
+    let seed = ((seed_hi as u64) << 32) | seed_lo as u64;
+    *WORLD.lock().unwrap() = Some(World::new_battle(seed, per_team));
+}
+#[no_mangle]
+pub extern "C" fn sim_command_attack_move(at_tick: u32, id: u32, x: i32, y: i32) {
+    if let Some(w) = WORLD.lock().unwrap().as_mut() {
+        w.push_command(at_tick, Command::AttackMove { id, x, y });
+    }
+}
+static META: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Per entity 5 ints: [team, kind, hp_percent, alive, fired_at(-1 none)]. Pointer valid until next call.
+#[no_mangle]
+pub extern "C" fn sim_meta() -> *const i32 {
+    let w = WORLD.lock().unwrap();
+    let mut m = META.lock().unwrap();
+    m.clear();
+    if let Some(w) = w.as_ref() {
+        for e in &w.entities {
+            let max = UNITS[e.kind as usize].hp;
+            m.extend_from_slice(&[e.team as i32, e.kind as i32, (e.hp.max(0) * 100 / max), e.alive as i32, e.fired_at]);
+        }
+    }
+    m.as_ptr()
 }
 #[no_mangle]
 pub extern "C" fn sim_command_move(at_tick: u32, id: u32, x: i32, y: i32) {
@@ -290,7 +445,44 @@ mod tests {
         eprintln!("still moving after 1500 ticks: {moving}");
         assert!(moving < 20);
     }
-    const GOLDEN: u64 = 15402936494421647539;
+    fn battle_hashes(seed: u64) -> (Vec<u64>, usize, usize) {
+        let mut w = World::new_battle(seed, 100);
+        for id in 0..w.entities.len() as u32 {
+            let (x, y) = if w.entities[id as usize].team == 0 { (200, 128) } else { (55, 128) };
+            w.push_command(1, Command::AttackMove { id, x, y });
+        }
+        let mut h = Vec::new();
+        for _ in 0..1800 {
+            w.step();
+            if w.tick % 15 == 0 {
+                h.push(w.state_hash());
+            }
+        }
+        let a = w.entities.iter().filter(|e| e.alive && e.team == 0).count();
+        let b = w.entities.iter().filter(|e| e.alive && e.team == 1).count();
+        (h, a, b)
+    }
+    #[test]
+    fn battle_is_deterministic_and_decisive() {
+        let (h1, a, b) = battle_hashes(99);
+        let (h2, _, _) = battle_hashes(99);
+        assert_eq!(h1, h2);
+        eprintln!("survivors after 2 min: team0 {a}, team1 {b}");
+        assert!(a + b < 200, "nobody died");
+    }
+    #[test]
+    fn counter_relationship_per_cost() {
+        use data::*;
+        let per_tick_per_cost = |atk: usize, def: usize| {
+            let a = &UNITS[atk];
+            let d = &UNITS[def];
+            (damage(a.weapon, a.damage, d.armor) as f64) / a.cooldown as f64 / a.cost as f64
+        };
+        // Rocketeers hurt tanks more per cost than tanks hurt rocketeers, and rifles are poor against tanks.
+        assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(TANK as usize, ROCKETEER as usize));
+        assert!(per_tick_per_cost(ROCKETEER as usize, TANK as usize) > per_tick_per_cost(RIFLEMAN as usize, TANK as usize));
+    }
+    const GOLDEN: u64 = 3097870242177858091;
 }
 
 /// Replay = seed + entity count + ordered command list; verifying re-simulates and returns hashes.

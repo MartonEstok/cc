@@ -1,5 +1,5 @@
 ## 1. M0/M1
-- [ ] 1.1 Vite + Three.js scaffold, Pages deploy workflow
+- [x] 1.1 Vite + Three.js scaffold, Pages deploy workflow
 - [ ] 1.2 RTS camera
 - [ ] 1.3 Procedural terrain + water + splat shading
 - [ ] 1.4 Procedural model kit (hulls, turrets, tracks, buildings) + instancing

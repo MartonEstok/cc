@@ -131,6 +131,8 @@ if (SAVED) { // replay the saved match headlessly up to the saved tick
   }
 // Player controls: produce buttons, select army, tap ground to attack-move
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
+{ const bar = document.getElementById('bar'), t = document.createElement('button'); t.id = 'tgl'; t.textContent = '▾'; bar.appendChild(t);
+  t.addEventListener('click', () => { bar.classList.toggle('min'); t.textContent = bar.classList.contains('min') ? '▴' : '▾'; }); }
 // ---- i18n: Hungarian and English ----
 const STR = {
   en: { save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },

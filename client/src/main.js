@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { determinismCheck, loadSim } from './sim.js';
 import * as audio from './audio.js';
+import { GEO, MATERIAL } from './models.js';
 
 const hud = document.getElementById('hud');
 const head = [];
@@ -88,14 +89,15 @@ function readState() {
   meta.set(new Int32Array(sim.memory.buffer, sim.sim_meta(), N * ST));
 }
 readState(); prev.set(buf);
-const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.35 }), CAP);
-inst.castShadow = true; inst.frustumCulled = false;
-const TEAM = [new THREE.Color(0xd9822b), new THREE.Color(0x3f9a98)];
-const KIND_SCALE = [[0.9, 1.4, 0.9], [1.0, 1.5, 1.0], [2.0, 1.1, 3.2], [3.2, 2.2, 3.2], [3.4, 3.0, 3.4], [1.7, 1.3, 2.8], [3.0, 1.6, 3.0], [3.2, 2.0, 3.2], [1.2, 1.8, 1.2]];
+// One instanced mesh per (faction, kind): faction look is baked into the geometry (see models.js)
+const KCAP = [200, 200, 200, 30, 30, 60, 40, 30, 40];
+const bucket = [0, 1].map((f) => GEO[f].map((g, k) => { const m = new THREE.InstancedMesh(g, MATERIAL(), KCAP[k]); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; }));
 const IS_STRUCT = (k) => k >= 3 && k !== 5;
-const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester'];
+const KIND_NAME = ['Rifleman', 'Rocketeer', 'Tank', 'Refinery', 'Factory', 'Harvester', 'Power plant', 'Barracks', 'Turret'];
+const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.55, 0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }), 300);
+ring.frustumCulled = false; ring.renderOrder = 5; ring.count = 0; scene.add(ring);
+const heading = new Float32Array(CAP);
 const selected = new Set();
-scene.add(inst);
 const dummy = new THREE.Object3D();
 const TICK_MS = 1000 / 15;
 let simAcc = 0, lastT = performance.now();
@@ -316,24 +318,30 @@ renderer.setAnimationLoop(() => {
   while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
   const factories = [0, 0];
+  const cnt = [new Int32Array(9), new Int32Array(9)];
+  let rings = 0;
   for (let i = 0; i < N; i++) {
     const team = meta[i * ST], kind = meta[i * ST + 1], ok = meta[i * ST + 3];
-    if (!ok) { dummy.scale.set(0, 0, 0); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); continue; }
+    if (!ok) continue;
     if (kind === 4 && meta[i * ST + 6] === 100) factories[team]++;
     const x = prev[i * 2] + (buf[i * 2] - prev[i * 2]) * a, z = prev[i * 2 + 1] + (buf[i * 2 + 1] - prev[i * 2 + 1]) * a;
     const dx = buf[i * 2] - prev[i * 2], dz = buf[i * 2 + 1] - prev[i * 2 + 1];
-    const sc = KIND_SCALE[kind];
+    if (dx || dz) heading[i] = Math.atan2(dx, dz);
     const bp = meta[i * ST + 6] / 100; // construction progress for structures
-    const hs = IS_STRUCT(kind) ? sc[1] * (0.25 + 0.75 * bp) : sc[1];
-    dummy.scale.set(sc[0], hs, sc[2]);
-    dummy.position.set(x - OFF, Math.max(height(x, z), 0) + hs / 2, z - OFF);
-    if (dx || dz) dummy.rotation.y = Math.atan2(dx, dz);
-    dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
-    const col = TEAM[team].clone(); if (selected.has(i)) col.lerp(new THREE.Color(0xffffff), 0.55);
-    inst.setColorAt(i, col);
+    const gy = Math.max(height(x, z), 0);
+    dummy.scale.set(1, IS_STRUCT(kind) ? 0.2 + 0.8 * bp : 1, 1);
+    dummy.position.set(x - OFF, gy, z - OFF);
+    dummy.rotation.y = IS_STRUCT(kind) ? 0 : heading[i];
+    dummy.updateMatrix();
+    const m = bucket[team][kind], c = cnt[team][kind]++;
+    if (c < KCAP[kind]) m.setMatrixAt(c, dummy.matrix);
+    if (selected.has(i) && rings < 300) {
+      const r = IS_STRUCT(kind) ? 2.2 : kind === 2 || kind === 5 ? 1.5 : 0.8;
+      dummy.scale.set(r, 1, r); dummy.position.y = gy + 0.08; dummy.rotation.y = 0; dummy.updateMatrix(); ring.setMatrixAt(rings++, dummy.matrix);
+    }
   }
-  inst.count = N;
-  inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  for (let t = 0; t < 2; t++) for (let k = 0; k < 9; k++) { const m = bucket[t][k]; m.count = Math.min(cnt[t][k], KCAP[k]); m.instanceMatrix.needsUpdate = true; }
+  ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !sim.sim_has_structure(0, REQ[d.key]); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;

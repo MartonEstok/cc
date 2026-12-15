@@ -66,5 +66,11 @@ Sim decides timing and damage (deterministic). Renderer plays: warning (siren, m
 ### Terrain scene check (same day, iPad, Brave on iPadOS 18.7, Safari engine 27.2.1)
 - `Renderer backend: WebGPU` confirmed; Determinism PASS with the same hash; 500 Wasm-simulated units on terrain with shadows held 60.0 fps from t=10 s to t=65 s (38.5 fps during the first 5 s warm-up). WebGPU works on iPadOS 18.7 here, so no WebGL2 fallback is needed on the reference device.
 
-## 9. Working agreements
+## 9. Progress (updated 2026-12-15)
+- **M0 done.** Deterministic Rust/Wasm sim, replay verify, headless runner, CI + Pages, iPad WebGPU 60 fps check.
+- **M1 mostly done and playable at the Pages URL:** simulation-owned terrain, flow-field pathing, separation, combat with projectiles, economy (ore, harvesters, refinery), production queues, building placement with power and tech tree, sell, built-in AI (easy/normal/hard), minimap, Hungarian/English UI, tap controls for iPad.
+- **M1 gaps:** fog of war, box select, rally points, repair, model polish (units are still boxes), audio. Roster is 3 units and 5 structures with one shared look, not yet 2 distinct factions.
+- **Next: M2** nuke slice (silo, charge, strike rules, interceptor, multi-stage VFX), AI superweapon use, procedural audio.
+
+## 10. Working agreements
 Short time-capped test runs, regular progress updates, small changes via OpenSpec (`openspec/changes/<id>/`), and each milestone ends with something Marton can open and play via a link.

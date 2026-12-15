@@ -536,6 +536,11 @@ pub extern "C" fn sim_command_sell(at_tick: u32, id: u32) {
 pub extern "C" fn sim_can_place(team: u32, kind: u32, x: i32, y: i32) -> i32 {
     WORLD.lock().unwrap().as_ref().map_or(0, |w| w.can_place(team as u8, kind as u8, x, y) as i32)
 }
+/// 1 if the team has a completed structure of `kind` (used by the UI to grey out locked items).
+#[no_mangle]
+pub extern "C" fn sim_has_structure(team: u32, kind: u32) -> i32 {
+    WORLD.lock().unwrap().as_ref().map_or(0, |w| w.has_structure((team & 1) as u8, kind as u8) as i32)
+}
 /// Power for a team: generated * 10000 + consumed (both capped at 9999).
 #[no_mangle]
 pub extern "C" fn sim_power(team: u32) -> i32 {

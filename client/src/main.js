@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { determinismCheck, loadSim } from './sim.js';
+import * as audio from './audio.js';
 
 const hud = document.getElementById('hud');
 const head = [];
@@ -107,13 +108,14 @@ sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the tea
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { rifleman: 'Rifleman', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', army: 'Select army', clear: 'Clear', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { rifleman: 'Puskás', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', army: 'Sereg kijelölése', clear: 'Törlés', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
 const btnDefs = [];
-function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', fn); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
+const REQ = { rifleman: 7, rocketeer: 7, tank: 4, harvester: 4, barracks: 6, power: 4, turret: 7 }; // required structure kind per button
+function addBtn(key, cost, fn) { const b = document.createElement('button'); b.addEventListener('click', () => { audio.initAudio(); audio.click(); fn(); }); btns.appendChild(b); btnDefs.push({ b, key, cost }); }
 function relabel() { for (const d of btnDefs) d.b.textContent = tr(d.key) + (d.cost ? ' ' + d.cost : ''); document.documentElement.lang = lang; }
 addBtn('rifleman', 100, () => sim.sim_command_produce(cmdTick(), 0, 0));
 addBtn('rocketeer', 200, () => sim.sim_command_produce(cmdTick(), 0, 1));
@@ -125,6 +127,10 @@ addBtn('turret', 400, () => startPlace(8));
 addBtn('sell', 0, () => { sellMode = !sellMode; placing = null; });
 addBtn('army', 0, () => { selected.clear(); for (let i = 0; i < N; i++) if (meta[i * ST] === 0 && isArmy(i)) selected.add(i); });
 addBtn('clear', 0, () => selected.clear());
+addBtn('box', 0, () => { boxMode = !boxMode; boxBtnState(); });
+const sndBtn = document.createElement('button'); sndBtn.addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); sndBtn.style.opacity = audio.isMuted() ? 0.5 : 1; }); btns.appendChild(sndBtn);
+let boxMode = false;
+function boxBtnState() { const d = btnDefs.find((x) => x.key === 'box'); d.b.style.background = boxMode ? '#8fd3c4' : ''; }
 const langBtn = document.createElement('button'); langBtn.addEventListener('click', () => { lang = lang === 'hu' ? 'en' : 'hu'; localStorage.setItem('ironveil.lang', lang); relabel(); relabelConfirm(); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU'; }); btns.appendChild(langBtn); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU';
 const infoBtn = document.createElement('button'); infoBtn.addEventListener('click', () => { hud.style.display = hud.style.display === 'block' ? 'none' : 'block'; }); btns.appendChild(infoBtn);
 const origRelabel = relabel;
@@ -139,7 +145,7 @@ const confirmDefs = [];
 function addConfirm(key, fn) { const b = document.createElement('button'); confirmDefs.push({ b, key }); b.style.cssText = 'padding:12px 16px;font-size:16px;margin:0 6px 0 0'; b.addEventListener('click', fn); confirmBar.appendChild(b); return b; }
 const okBtn = addConfirm('place', () => { if (placing !== null && ghost && sim.sim_can_place(0, placing, ghost[0], ghost[1])) { sim.sim_command_build(cmdTick(), 0, placing, ghost[0], ghost[1]); placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; } });
 addConfirm('cancel', () => { placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; });
-function relabelConfirm() { for (const d of confirmDefs) d.b.textContent = tr(d.key); infoBtn.textContent = tr('info'); }
+function relabelConfirm() { sndBtn.textContent = '🔊 ' + tr('sound'); for (const d of confirmDefs) d.b.textContent = tr(d.key); infoBtn.textContent = tr('info'); }
 relabel(); relabelConfirm();
 function startPlace(kind) { placing = kind; sellMode = false; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'flex'; }
 function setGhost(tx, ty) {
@@ -149,6 +155,16 @@ function setGhost(tx, ty) {
   ghostMesh.scale.set(f, 2, f);
   ghostMesh.position.set(ghost[0] - OFF, Math.max(height(ghost[0], ghost[1]), 0) + 1, ghost[1] - OFF);
   ghostMesh.visible = true;
+}
+const pv = new THREE.Vector3();
+function selectInBox(r) { // select own non-structure units whose screen position is inside the rectangle
+  selected.clear();
+  for (let i = 0; i < N; i++) {
+    if (meta[i * ST] !== 0 || !meta[i * ST + 3] || IS_STRUCT(meta[i * ST + 1])) continue;
+    pv.set(buf[i * 2] - OFF, Math.max(height(buf[i * 2], buf[i * 2 + 1]), 0) + 0.8, buf[i * 2 + 1] - OFF).project(cam);
+    const sx = (pv.x * 0.5 + 0.5) * innerWidth, sy = (-pv.y * 0.5 + 0.5) * innerHeight;
+    if (pv.z < 1 && sx >= r.x0 && sx <= r.x1 && sy >= r.y0 && sy <= r.y1) selected.add(i);
+  }
 }
 function orderSelected(tx, ty) {
   let k = 0;
@@ -192,6 +208,22 @@ function drawProjectiles() {
     pd.rotation.y = 0; pd.updateMatrix(); pinst.setMatrixAt(k, pd.matrix); pinst.setColorAt(k, PCOL[v[k * 3 + 2]]);
   }
   pinst.count = n; pinst.instanceMatrix.needsUpdate = true; if (pinst.instanceColor) pinst.instanceColor.needsUpdate = true;
+}
+// Sound effects from sim events (positional volume falls off with distance from the camera focus)
+const wasAlive = new Uint8Array(CAP), lastHp = new Int16Array(CAP), prevCount = { n: N };
+function sfxEvents() {
+  const near = (i) => Math.max(0, 1 - Math.hypot(buf[i * 2] - target.x, buf[i * 2 + 1] - target.z) / (dist * 1.8 + 20));
+  let hit = false;
+  for (let i = 0; i < N; i++) {
+    const o = i * ST, f = meta[o + 4];
+    if (f >= 0) { const w = meta[o + 1] === 2 || meta[o + 1] === 8 ? 1 : meta[o + 1] === 1 ? 2 : 0; audio.shot(w, near(i)); }
+    if (i < prevCount.n && wasAlive[i] && !meta[o + 3]) audio.boom(IS_STRUCT(meta[o + 1]) ? 2 : 0.6, near(i));
+    if (meta[o] === 0 && IS_STRUCT(meta[o + 1]) && i < prevCount.n && meta[o + 2] < lastHp[i] - 1 && meta[o + 3]) hit = true;
+    wasAlive[i] = meta[o + 3]; lastHp[i] = meta[o + 2];
+  }
+  if (hit) audio.alert();
+  if (N > prevCount.n) { for (let i = prevCount.n; i < N; i++) if (meta[i * ST] === 0) audio.chime(); }
+  prevCount.n = N;
 }
 // Minimap (tap to move the camera)
 const mm = document.getElementById('mm'), mmc = mm.getContext('2d');
@@ -246,9 +278,11 @@ function pan(dx, dy) {
 const ptrs = new Map();
 let lastPinch = null, lastAngle = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-let downInfo = null;
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button }); downInfo = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), btn: e.button } : null; });
+let downInfo = null, boxRect = null;
+const boxEl = document.createElement('div'); boxEl.style.cssText = 'position:fixed;border:2px solid #f4f1de;background:#f4f1de22;display:none;pointer-events:none'; document.body.appendChild(boxEl);
+canvas.addEventListener('pointerdown', (e) => { audio.initAudio(); canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button }); downInfo = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), btn: e.button } : null; });
 canvas.addEventListener('pointerup', (e) => {
+  if (boxRect) { if (boxRect.x1 - boxRect.x0 > 8 || boxRect.y1 - boxRect.y0 > 8) selectInBox(boxRect); boxRect = null; boxEl.style.display = 'none'; downInfo = null; ptrs.delete(e.pointerId); return; }
   if (downInfo && ptrs.size === 1 && downInfo.btn === 0 && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) < 8 && performance.now() - downInfo.t < 400) tapAt(e.clientX, e.clientY);
   downInfo = null; ptrs.delete(e.pointerId); lastPinch = lastAngle = null;
 });
@@ -256,7 +290,10 @@ canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); last
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
-  if (ptrs.size === 1) {
+  if (ptrs.size === 1 && downInfo && (boxMode || e.ctrlKey) && p.btn !== 2) {
+    boxRect = { x0: Math.min(downInfo.x, e.clientX), y0: Math.min(downInfo.y, e.clientY), x1: Math.max(downInfo.x, e.clientX), y1: Math.max(downInfo.y, e.clientY) };
+    Object.assign(boxEl.style, { display: 'block', left: boxRect.x0 + 'px', top: boxRect.y0 + 'px', width: boxRect.x1 - boxRect.x0 + 'px', height: boxRect.y1 - boxRect.y0 + 'px' });
+  } else if (ptrs.size === 1) {
     if (p.btn === 2 || e.shiftKey) { yaw -= dx * 0.006; pitch += dy * 0.004; } else pan(dx, dy);
   }
   p.x = e.clientX; p.y = e.clientY;
@@ -276,7 +313,7 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); simAcc -= TICK_MS; }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; }
   const a = simAcc / TICK_MS;
   const factories = [0, 0];
   for (let i = 0; i < N; i++) {
@@ -298,6 +335,7 @@ renderer.setAnimationLoop(() => {
   inst.count = N;
   inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; }
+  for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !sim.sim_has_structure(0, REQ[d.key]); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);
   stats.textContent = `${tr('credits')} ${sim.sim_credits(0)}   ${tr('enemy')} ${sim.sim_credits(1)}   ${tr('pw')} ${use}/${gen}${use > gen ? ' ' + tr('low') : ''}\n${placing !== null ? tr('hintPlace') : ''}${sellMode ? tr('hintSell') : ''}${tr('queue')} ${Math.floor(q / 1000)}${q ? ' (' + (q % 1000) + '%)' : ''}   ${tr('sel')} ${selected.size}\n${outcome ? tr(outcome) : ''}`;

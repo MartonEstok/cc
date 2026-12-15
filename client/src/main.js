@@ -6,10 +6,14 @@ import { createFx } from './fx.js';
 import { GEO, MATERIAL, KIND_COUNT } from './models.js';
 
 const params = new URLSearchParams(location.search);
-if (!params.has('diff')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
+const SAVE_KEY = 'ironveil.save';
+const LOADING = params.has('load');
+let SAVED = null;
+if (LOADING) { try { SAVED = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { SAVED = null; } }
+if (!SAVED && !params.has('diff')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
 document.body.classList.add('playing');
-const DIFF = Math.min(2, Math.max(0, Number(params.get('diff'))));
-const SEED = Number(params.get('seed')) || 1234;
+const DIFF = SAVED ? SAVED.diff : Math.min(2, Math.max(0, Number(params.get('diff'))));
+const SEED = SAVED ? SAVED.seed : (Number(params.get('seed')) || 1234);
 const hud = document.getElementById('hud');
 const head = [];
 const fpsLines = [];
@@ -38,6 +42,12 @@ const MAP = 256;
 const OFF = (MAP - 1) / 2; // tile (x, y) maps to world (x - OFF, y - OFF)
 const sim = await loadSim(WASM);
 sim.sim_init_skirmish(SEED, 0);
+// Save/load: the sim is deterministic, so a save is just seed + difficulty + the command log. Loading replays it.
+const cmdLog = [];
+for (const k of Object.keys(sim)) {
+  if (!k.startsWith('sim_command_') || typeof sim[k] !== 'function') continue;
+  const f = sim[k]; sim[k] = (...a) => { cmdLog.push([k, ...a]); return f(...a); };
+}
 const hts = new Int32Array(sim.memory.buffer, sim.sim_heights(), MAP * MAP).slice(); // 1/1000 tile
 function height(x, y) { // bilinear, tile coords, world units
   x = Math.min(Math.max(x, 0), MAP - 1.001); y = Math.min(Math.max(y, 0), MAP - 1.001);
@@ -114,12 +124,16 @@ const isArmy = (i) => (meta[i * ST + 1] <= 2 || (meta[i * ST + 1] >= 11 && meta[
 
 const AI_LEVEL = DIFF;
 sim.sim_set_ai(1, AI_LEVEL); // built-in deterministic AI (normal) plays the teal base
+if (SAVED) { // replay the saved match headlessly up to the saved tick
+  for (const [k, ...a] of SAVED.log) sim[k](...a);
+  let left = SAVED.tick; while (left > 0) { const n = Math.min(left, 400); sim.sim_step(n); left -= n; }
+  }
 // Player controls: produce buttons, select army, tap ground to attack-move
 const btns = document.getElementById('btns'), stats = document.getElementById('stats');
 // ---- i18n: Hungarian and English ----
 const STR = {
-  en: { rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
-  hu: { rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
+  en: { save: 'Save', saved: 'Saved', rifleman: 'Rifleman', scout: 'Scout', artillery: 'Artillery', heavy: 'Heavy tank', techlab: 'Tech lab', rocketeer: 'Rocketeer', tank: 'Tank', harvester: 'Harvester', barracks: 'Barracks', power: 'Power plant', turret: 'Turret', sell: 'Sell', repair: 'Repair', hold: 'Hold position', aggr: 'Aggressive', army: 'Select army', clear: 'Clear', rally: 'Rally point', box: 'Box select', sound: 'Sound', place: 'Place', cancel: 'Cancel', credits: 'Credits', enemy: 'Enemy', pw: 'Power', low: 'LOW', queue: 'Queue', sel: 'Selected', hintPlace: 'Tap the ground to position, then Place. ', hintSell: 'Tap a building to sell. ', hintRepair: 'Tap a damaged building to toggle repair. ', hintRally: 'Tap the ground to set the rally point. ', win: 'VICTORY: the enemy factory was destroyed', lose: 'DEFEAT: your factory was destroyed', info: 'Info' },
+  hu: { save: 'Mentés', saved: 'Mentve', rifleman: 'Puskás', scout: 'Felderítő', artillery: 'Tüzérség', heavy: 'Nehéz harckocsi', techlab: 'Fejlesztőlabor', rocketeer: 'Rakétás', tank: 'Harckocsi', harvester: 'Ércszállító', barracks: 'Laktanya', power: 'Erőmű', turret: 'Lövegtorony', sell: 'Eladás', repair: 'Javítás', hold: 'Helyben marad', aggr: 'Támadó', army: 'Sereg kijelölése', clear: 'Törlés', rally: 'Gyülekezőhely', box: 'Dobozos kijelölés', sound: 'Hang', place: 'Lerak', cancel: 'Mégse', credits: 'Kredit', enemy: 'Ellenfél', pw: 'Áram', low: 'KEVÉS', queue: 'Sor', sel: 'Kijelölt', hintPlace: 'Koppints a földre a helyhez, majd Lerak. ', hintSell: 'Koppints egy épületre az eladáshoz. ', hintRepair: 'Koppints egy sérült épületre a javítás ki-be kapcsolásához. ', hintRally: 'Koppints a földre a gyülekezőhelyhez. ', win: 'GYŐZELEM: az ellenség gyára megsemmisült', lose: 'VERESÉG: a gyárad megsemmisült', info: 'Infó' },
 };
 let lang = localStorage.getItem('ironveil.lang') || ((navigator.language || 'en').toLowerCase().startsWith('hu') ? 'hu' : 'en');
 const tr = (k) => STR[lang][k];
@@ -147,6 +161,8 @@ addBtn('aggr', 0, () => { for (const i of selected) sim.sim_command_stance(cmdTi
 addBtn('rally', 0, () => { rallyMode = !rallyMode; sellMode = false; placing = null; });
 addBtn('box', 0, () => { boxMode = !boxMode; boxBtnState(); });
 const sndBtn = document.createElement('button'); sndBtn.addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); sndBtn.style.opacity = audio.isMuted() ? 0.5 : 1; }); btns.appendChild(sndBtn);
+function saveGame() { if (outcome) return; matchStats.ticks = sim.sim_tick(); try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, seed: SEED, diff: DIFF, tick: sim.sim_tick(), log: cmdLog, stats: matchStats, at: Date.now() })); return true; } catch (e) { return false; } }
+const saveBtn = document.createElement('button'); saveBtn.addEventListener('click', () => { audio.initAudio(); audio.click(); saveBtn.textContent = (saveGame() ? '✓ ' : '✗ ') + tr('saved'); setTimeout(() => { saveBtn.textContent = tr('save'); }, 1200); }); btns.appendChild(saveBtn);
 let boxMode = false;
 function boxBtnState() { const d = btnDefs.find((x) => x.key === 'box'); d.b.style.background = boxMode ? '#8fd3c4' : ''; }
 const langBtn = document.createElement('button'); langBtn.addEventListener('click', () => { lang = lang === 'hu' ? 'en' : 'hu'; localStorage.setItem('ironveil.lang', lang); relabel(); relabelConfirm(); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU'; }); btns.appendChild(langBtn); langBtn.textContent = lang === 'hu' ? 'EN' : 'HU';
@@ -163,7 +179,7 @@ const confirmDefs = [];
 function addConfirm(key, fn) { const b = document.createElement('button'); confirmDefs.push({ b, key }); b.style.cssText = 'padding:12px 16px;font-size:16px;margin:0 6px 0 0'; b.addEventListener('click', fn); confirmBar.appendChild(b); return b; }
 const okBtn = addConfirm('place', () => { if (placing !== null && ghost && sim.sim_can_place(0, placing, ghost[0], ghost[1])) { sim.sim_command_build(cmdTick(), 0, placing, ghost[0], ghost[1]); placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; } });
 addConfirm('cancel', () => { placing = null; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'none'; });
-function relabelConfirm() { sndBtn.textContent = '🔊 ' + tr('sound'); for (const d of confirmDefs) d.b.textContent = tr(d.key); infoBtn.textContent = tr('info'); }
+function relabelConfirm() { saveBtn.textContent = tr('save'); sndBtn.textContent = '🔊 ' + tr('sound'); for (const d of confirmDefs) d.b.textContent = tr(d.key); infoBtn.textContent = tr('info'); }
 relabel(); relabelConfirm();
 function startPlace(kind) { placing = kind; sellMode = false; ghost = null; ghostMesh.visible = false; confirmBar.style.display = 'flex'; }
 function setGhost(tx, ty) {
@@ -267,7 +283,7 @@ function pushBar(x, y, z, w, pct) {
 }
 const BAR_H = [1.7, 1.9, 2.0, 3.6, 4.0, 2.2, 3.4, 3.6, 2.4, 4, 4, 1.5, 2.4, 2.4, 3.8];
 // Sound effects from sim events (positional volume falls off with distance from the camera focus)
-const matchStats = { ticks: 0, killed: 0, lost: 0, built: 0, earned: 0 };
+const matchStats = Object.assign({ ticks: 0, killed: 0, lost: 0, built: 0, earned: 0 }, SAVED && SAVED.stats);
 let lastCredits = sim.sim_credits(0);
 const fx = createFx(scene);
 const ghosts = []; // collapsing wrecks: models that sink and tilt before disappearing
@@ -396,7 +412,7 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(now - lastT, 250);
   simAcc += dt; lastT = now;
-  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; }
+  while (simAcc >= TICK_MS) { prev.set(buf.subarray(0, N * 2)); sim.sim_step(1); readState(); sfxEvents(); simAcc -= TICK_MS; if (sim.sim_tick() % 150 === 0) saveGame(); }
   const a = simAcc / TICK_MS;
   const fogNow = new Uint8Array(sim.memory.buffer, sim.sim_fog(0), MAP * MAP);
   const factories = [0, 0];
@@ -442,7 +458,7 @@ renderer.setAnimationLoop(() => {
   ring.count = rings; ring.instanceMatrix.needsUpdate = true;
   hbBack.count = hbFill.count = hbN; hbBack.instanceMatrix.needsUpdate = true; hbFill.instanceMatrix.needsUpdate = true; if (hbFill.instanceColor) hbFill.instanceColor.needsUpdate = true;
   updatePings(dt);
-  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; if (outcome) { matchStats.ticks = sim.sim_tick(); setTimeout(() => showSummary(outcome === 'win', matchStats, SEED, DIFF), 1800); } }
+  if (!outcome && sim.sim_tick() > 30) { if (!factories[1]) outcome = 'win'; else if (!factories[0]) outcome = 'lose'; if (outcome) { localStorage.removeItem(SAVE_KEY); matchStats.ticks = sim.sim_tick(); setTimeout(() => showSummary(outcome === 'win', matchStats, SEED, DIFF), 1800); } }
   for (const d of btnDefs) { if (!(d.key in REQ)) continue; const locked = !REQ[d.key].every((k) => sim.sim_has_structure(0, k)); d.b.style.opacity = locked ? 0.4 : (d.cost > sim.sim_credits(0) ? 0.7 : 1); }
   const pw = sim.sim_power(0), gen = Math.floor(pw / 10000), use = pw % 10000;
   const q = sim.sim_queue(0);

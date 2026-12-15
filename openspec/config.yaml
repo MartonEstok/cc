@@ -1,0 +1,22 @@
+schema: spec-driven
+
+context: |
+  Project: "Ironveil", a working title for an original Generals-style real-time strategy game.
+  Browser-first (static client on GitHub Pages), 2+ player online multiplayer.
+  Stack: Rust compiled to WebAssembly for the deterministic simulation, TypeScript + Vite
+  + Three.js (WebGL2) for rendering/UI, WebRTC data channels for play, a small
+  signalling/relay service for lobbies.
+  Hard constraints an agent cannot infer from code:
+  - Entirely original names, factions, art, sounds. No EA / Command & Conquer / Generals
+    assets, names, logos or trademarks. "Generals-style" describes gameplay only.
+  - All art and audio is procedural/generated; the owner has no artwork.
+  - Simulation is deterministic (fixed-point integers, no floats, seeded RNG, no wall-clock).
+    Rendering and VFX may use floats and must never feed back into the simulation.
+  - UI languages: Hungarian and English (HU default selectable), all strings via i18n tables.
+  - Do not use the owner's brand colours in game styling.
+  - Keep test runs short and time-capped; report progress regularly.
+rules:
+  proposal:
+    - State what is explicitly out of scope.
+  tasks:
+    - Group tasks by milestone (M0..M5) as defined in docs/PLAN.md.

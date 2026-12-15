@@ -11,7 +11,7 @@ const SAVE_KEY = 'ironveil.save';
 const LOADING = params.has('load');
 let SAVED = null;
 if (LOADING) { try { SAVED = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { SAVED = null; } }
-if (!SAVED && !params.has('diff')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
+if (!SAVED && !params.has('diff') && !params.has('nuke')) { showMenu(); await new Promise(() => {}); } // nothing runs until the player starts a match from the menu
 document.body.classList.add('playing');
 const DIFF = SAVED ? SAVED.diff : Math.min(2, Math.max(0, Number(params.get('diff'))));
 const SEED = SAVED ? SAVED.seed : (Number(params.get('seed')) || 1234);
